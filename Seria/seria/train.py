@@ -194,7 +194,7 @@ def main():
                                 device, args.eval_batches)
             print(f"step={step}/{args.steps} train_loss={loss.item():.4f} val_loss={val_loss:.4f} lr={scheduler.get_last_lr()[0]:.2e}")
             score = val_loss if math.isfinite(val_loss) else float(loss.item())
-            if score < best_val or step == args.steps:
+            if score < best_val:
                 best_val = min(best_val, score)
                 payload = {
                     "config": cfg.__dict__,
