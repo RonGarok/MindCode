@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/model_registry.php';
 ini_set('display_errors','0'); ini_set('log_errors','1');
 set_exception_handler(static function (Throwable $e): void {
     error_log('MindCode API: '.$e);
@@ -29,7 +30,7 @@ function data_in():array{$raw=file_get_contents('php://input');$json=json_decode
 function need_method(string $m):void{if(strtoupper($_SERVER['REQUEST_METHOD']??'GET')!==$m){header('Allow: '.$m);out(['ok'=>false,'error'=>'METHOD_NOT_ALLOWED'],405);}}
 function need_csrf(array $d):void{$v=$_SERVER['HTTP_X_CSRF_TOKEN']??($d['csrf_token']??'');$known=$_SESSION['csrf']??'';if(!is_string($v)||$known===''||!hash_equals($known,$v))out(['ok'=>false,'error'=>'CSRF_INVALID','message'=>'La session a expiré. Recharge la page.'],419);}
 function api_user():?array{if(empty($_SESSION['uid']))return null;$q=api_db()->prepare('SELECT id,username,email,preferred_model,created_at FROM users WHERE id=?');$q->execute([(int)$_SESSION['uid']]);$u=$q->fetch();if(!$u)unset($_SESSION['uid']);return $u?:null;}
-function api_models():array{$p=__DIR__.'/models.txt';if(!is_readable($p))return [];$out=[];foreach(file($p,FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES) as $line){$line=trim($line);if($line===''||str_starts_with($line,'#'))continue;$v=array_map('trim',explode('|',$line,2));if(preg_match('/^[a-zA-Z0-9._:-]{1,100}$/',$v[0]))$out[]=['id'=>$v[0],'label'=>($v[1]??'')!==''?$v[1]:$v[0]];}return $out;}
+function api_models():array{return mindcode_models();}
 function valid_name(string $s):bool{return (bool)preg_match('/^[A-Za-z0-9_-]{3,32}$/',$s);}
 $route=trim((string)($_GET['route']??''),'/');$method=strtoupper($_SERVER['REQUEST_METHOD']??'GET');
 
@@ -69,6 +70,22 @@ if($route==='chat'){
  need_method('POST');$d=data_in();need_csrf($d);if(!api_user())out(['ok'=>false,'error'=>'UNAUTHENTICATED','message'=>'Connecte-toi pour utiliser le chat.'],401);
  $prompt=trim((string)($d['message']??''));$model=trim((string)($d['model']??''));if($prompt===''||strlen($prompt)>20000)out(['ok'=>false,'error'=>'INVALID_MESSAGE','message'=>'Le message doit contenir entre 1 et 20 000 caractères.'],422);
  if($model!==''&&!in_array($model,array_column(api_models(),'id'),true))out(['ok'=>false,'error'=>'UNKNOWN_MODEL','message'=>'Le modèle demandé n’est pas disponible.'],422);
- out(['ok'=>false,'error'=>'MODEL_NOT_CONNECTED','message'=>'Le moteur MindCode n’est pas encore connecté. Cette route sera reliée au service d’inférence de la branche model.','integration'=>'model'],503);
+ $apiUrl=getenv('MINDCODE_MODEL_API_URL') ?: 'http://87.237.53.97:6473/v1/chat/completions';
+ $apiKey=getenv('MINDCODE_MODEL_API_KEY') ?: '';
+ if($apiKey==='')out(['ok'=>false,'error'=>'MODEL_NOT_CONFIGURED','message'=>'La clé API du moteur Seria n’est pas configurée sur le serveur MindCode.'],503);
+ $payload=['model'=>$model!==''?$model:((api_user()['preferred_model']??'seria')?:'seria'),'messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>512,'temperature'=>0.7];
+ $body=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+ $headers="Content-Type: application/json\r\nAccept: application/json\r\nAuthorization: Bearer ".$apiKey."\r\n";
+ $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true]]);
+ $raw=@file_get_contents($apiUrl,false,$ctx);
+ $status=0;
+ foreach(($http_response_header??[]) as $h){if(preg_match('/^HTTP\\/\\S+\\s+(\\d{3})/',$h,$m))$status=(int)$m[1];}
+ if(!is_string($raw))out(['ok'=>false,'error'=>'MODEL_UNAVAILABLE','message'=>'Impossible de joindre le serveur Seria. Vérifie son adresse, son port et le pare-feu.'],502);
+ $answer=json_decode($raw,true);
+ if(!is_array($answer))out(['ok'=>false,'error'=>'MODEL_BAD_RESPONSE','message'=>'Le serveur Seria a renvoyé une réponse JSON invalide.'],502);
+ if($status<200||$status>=300){$code=(string)($answer['error']??'MODEL_ERROR');$message=(string)($answer['message']??'Le moteur Seria a refusé la requête.');out(['ok'=>false,'error'=>$code,'message'=>$message],$status>=400&&$status<=599?$status:502);}
+ $text=(string)($answer['message']??$answer['choices'][0]['message']['content']??'');
+ if($text==='')out(['ok'=>false,'error'=>'MODEL_EMPTY_RESPONSE','message'=>'Seria a renvoyé une réponse vide.'],502);
+ out(['ok'=>true,'message'=>$text,'model'=>(string)($answer['model']??$payload['model']),'usage'=>$answer['usage']??null]);
 }
 out(['ok'=>false,'error'=>'NOT_FOUND','message'=>'Route API inconnue.'],404);
