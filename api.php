@@ -73,7 +73,8 @@ if($route==='chat'){
  $apiUrl=getenv('MINDCODE_MODEL_API_URL') ?: 'http://87.237.53.97:6473/v1/chat/completions';
  $apiKey=getenv('MINDCODE_MODEL_API_KEY') ?: '';
  if($apiKey==='')out(['ok'=>false,'error'=>'MODEL_NOT_CONFIGURED','message'=>'La clé API du moteur Seria n’est pas configurée sur le serveur MindCode.'],503);
- $payload=['model'=>$model!==''?$model:((api_user()['preferred_model']??'seria')?:'seria'),'messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>512,'temperature'=>0.7];
+ $currentUser=api_user();
+ $payload=['model'=>$model!==''?$model:((($currentUser['preferred_model']??'seria')?:'seria')),'messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>256,'temperature'=>0.7,'memory'=>false,'user_id'=>(int)($currentUser['id']??0)];
  $body=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
  $headers="Content-Type: application/json\r\nAccept: application/json\r\nAuthorization: Bearer ".$apiKey."\r\n";
  $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true]]);
