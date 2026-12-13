@@ -1,5 +1,7 @@
 (()=> {
   const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  // Direct PHP endpoint keeps the app functional even when mod_rewrite is unavailable.
+  const api = route => '/api.php?route=' + encodeURIComponent(route);
   const note = (el, message, bad = false) => {
     if (!el) return;
     el.textContent = message;
@@ -59,14 +61,14 @@
     select.addEventListener('change', async () => {
       const status = document.getElementById('chat-status');
       try {
-        const meResponse = await fetch('/api/v1/auth/me', {
+        const meResponse = await fetch(api('auth/me'), {
           headers: { 'Accept': 'application/json' },
           credentials: 'same-origin'
         });
         const me = await readJson(meResponse);
         if (!meResponse.ok || !me.ok) throw new Error(me.message || 'Session expirée.');
 
-        const response = await fetch('/api/v1/account/settings', {
+        const response = await fetch(api('account/settings'), {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
@@ -119,7 +121,7 @@
       status.textContent = 'Connexion au moteur…';
 
       try {
-        const response = await fetch('/api/v1/chat', {
+        const response = await fetch(api('chat'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
