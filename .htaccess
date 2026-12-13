@@ -7,6 +7,3 @@ RewriteEngine On
 </IfModule>
 RewriteRule ^api/v1/(.*)$ api.php?route=$1 [QSA,L]
 RewriteRule ^(login|register|settings|logout)/?$ index.php [QSA,L]
-<Directory "storage">
- Require all denied
-</Directory>
