@@ -16,6 +16,7 @@ from .model import SeriaTransformer
 from .tokenizer import ByteTokenizer
 from .agents import build_prompt
 from .memory import MemoryStore
+from .knowledge import KnowledgeStore, KnowledgeEngine
 
 ROOT = Path(__file__).resolve().parents[1]
 CFG = from_env()
@@ -38,6 +39,15 @@ if CFG["allow_memory"]:
     if not memory_path.is_absolute():
         memory_path = ROOT / memory_path
     MEMORY = MemoryStore(str(memory_path))
+
+KNOWLEDGE = None
+KNOWLEDGE_ENGINE = None
+if CFG["allow_knowledge"]:
+    knowledge_path = Path(CFG["knowledge_db"])
+    if not knowledge_path.is_absolute():
+        knowledge_path = ROOT / knowledge_path
+    KNOWLEDGE = KnowledgeStore(str(knowledge_path))
+    KNOWLEDGE_ENGINE = KnowledgeEngine(KNOWLEDGE)
 
 
 def load_model():
@@ -74,6 +84,16 @@ def respond(handler, status, data):
     handler.wfile.write(raw)
 
 
+def knowledge_context(items):
+    blocks = []
+    for item in items[:2]:
+        blocks.append(
+            f"Source : {item['title']} ({item['url']})\n"
+            f"Extrait : {item['content'][:360]}"
+        )
+    return "\n\n".join(blocks)[:1100]
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SeriaHTTP/1"
 
@@ -86,7 +106,20 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True, "service": "seria", "model": CFG["model_id"],
                 "ready": MODEL is not None, "device": DEVICE,
                 "context_bytes": MODEL.cfg.max_seq_len if MODEL else 0,
+                "knowledge_enabled": KNOWLEDGE is not None,
+                "knowledge_documents": KNOWLEDGE.count() if KNOWLEDGE else 0,
+                "web_search_enabled": CFG["web_search_enabled"] and KNOWLEDGE_ENGINE is not None,
                 "error": MODEL_ERROR,
+            })
+            return
+        if self.path == "/v1/knowledge/status":
+            if not self.authorized():
+                return
+            respond(self, 200, {
+                "ok": True,
+                "documents": KNOWLEDGE.count() if KNOWLEDGE else 0,
+                "sources": KNOWLEDGE.sources(10) if KNOWLEDGE else [],
+                "web_search_enabled": CFG["web_search_enabled"] and KNOWLEDGE_ENGINE is not None,
             })
             return
         if self.path == "/v1/models":
@@ -134,7 +167,6 @@ class Handler(BaseHTTPRequestHandler):
 
         messages = payload.get("messages")
         if isinstance(messages, list):
-            # Preserve the latest user request; include only bounded recent context.
             conversation = []
             for item in messages[-8:]:
                 if isinstance(item, dict) and item.get("role") in ("system", "user", "assistant"):
@@ -157,13 +189,27 @@ class Handler(BaseHTTPRequestHandler):
             if memory_requested and MEMORY is not None and isinstance(user_id, int) and user_id > 0:
                 memory_context = MEMORY.recent_context(user_id)
 
+            retrieved = KNOWLEDGE.search(user_prompt, limit=2) if KNOWLEDGE else []
+            research_info = {"searched": False, "learned": 0, "sources": []}
+            force_search = payload.get("web_search") is True
+            should_search = KNOWLEDGE_ENGINE is not None and (
+                force_search or (CFG["web_search_enabled"] and not retrieved)
+            )
+            if should_search:
+                research_info = KNOWLEDGE_ENGINE.research_and_learn(user_prompt)
+                retrieved = KNOWLEDGE.search(user_prompt, limit=2) if KNOWLEDGE else []
+
+            doc_context = knowledge_context(retrieved)
+            combined_context = "\n".join(x for x in (memory_context, doc_context) if x)
             if messages and isinstance(messages, list):
                 if memory_context:
-                    conversation.insert(0, ("SYSTEM", "Contexte mémoire fourni explicitement : " + memory_context))
-                prompt, agent = build_prompt(user_prompt, history=conversation)
+                    conversation.insert(0, ("SYSTEM", "Contexte mémoire utilisateur : " + memory_context))
+                prompt, agent = build_prompt(user_prompt, history=conversation, knowledge_context=doc_context)
             else:
-                prompt_input = (("Contexte mémoire : " + memory_context + "\n") if memory_context else "") + user_prompt
-                prompt, agent = build_prompt(prompt_input)
+                prompt, agent = build_prompt(user_prompt, knowledge_context=doc_context)
+                if memory_context:
+                    prompt = prompt.replace("### USER\n", "### SYSTEM\nMémoire utilisateur : " + memory_context + "\n### USER\n", 1)
+
             ids = TOKENIZER.encode(prompt, add_bos=True)
             try:
                 requested_tokens = int(payload.get("max_tokens", CFG["max_output_tokens"]))
@@ -187,12 +233,14 @@ class Handler(BaseHTTPRequestHandler):
                 answer = "Je n'ai pas réussi à produire une réponse exploitable."
             if memory_requested and MEMORY is not None and isinstance(user_id, int) and user_id > 0:
                 MEMORY.save(user_id, user_prompt, answer)
-            prompt_tokens = len(ids)
             response = {
                 "ok": True, "id": "chatcmpl-" + uuid.uuid4().hex,
                 "model": CFG["model_id"], "agent": agent, "message": answer,
+                "sources": [{"title": item["title"], "url": item["url"], "confidence": item["confidence"]} for item in retrieved],
+                "knowledge": {"searched": research_info["searched"], "learned": research_info["learned"],
+                              "documents": KNOWLEDGE.count() if KNOWLEDGE else 0},
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": answer}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": len(answer_ids), "total_tokens": prompt_tokens + len(answer_ids)},
+                "usage": {"prompt_tokens": len(ids), "completion_tokens": len(answer_ids), "total_tokens": len(ids) + len(answer_ids)},
             }
             respond(self, 200, response)
         except Exception as exc:
@@ -215,7 +263,7 @@ def main():
         tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(certfile=cert_file, keyfile=key_file)
         server.socket = tls.wrap_socket(server.socket, server_side=True)
-    print(f"Seria listening on {CFG['host']}:{CFG['port']} ({DEVICE}); tls={bool(cert_file)}; trained={MODEL is not None}; cpu_threads={torch.get_num_threads()}")
+    print(f"Seria listening on {CFG['host']}:{CFG['port']} ({DEVICE}); tls={bool(cert_file)}; trained={MODEL is not None}; cpu_threads={torch.get_num_threads()}; knowledge={KNOWLEDGE is not None}")
     server.serve_forever()
 
 
