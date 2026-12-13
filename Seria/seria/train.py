@@ -12,7 +12,6 @@ import random
 from pathlib import Path
 
 import torch
-from torch.nn import functional as F
 
 from .config import ModelConfig
 from .model import SeriaTransformer
@@ -45,8 +44,8 @@ def render_messages(messages: list[dict]) -> tuple[str, str] | None:
         role = str(item.get("role", "user")).upper()
         content = str(item.get("content", ""))
         if role in ("SYSTEM", "USER", "ASSISTANT", "DEVELOPER"):
-            prompt_parts.append(f"### {role}\\n{content}\\n")
-    prompt_parts.append("### ASSISTANT\\n")
+            prompt_parts.append(f"### {role}\n{content}\n")
+    prompt_parts.append("### ASSISTANT\n")
     return "".join(prompt_parts), str(last.get("content", ""))
 
 
@@ -88,15 +87,14 @@ def make_batch(examples, batch_size: int, seq_len: int, device: torch.device):
     for prompt, completion in chosen:
         tokens = prompt + completion
         prompt_len = len(prompt)
-        max_start = max(0, len(tokens) - 2)
-        start = random.randint(0, max_start) if max_start else 0
-        # Bias toward the prompt/completion boundary so completion tokens are seen.
-        if len(tokens) > seq_len and random.random() < 0.75:
-            start = max(0, min(len(tokens) - seq_len - 1, prompt_len - seq_len // 2))
+        # Pick a completion target first; every sample then has at least one valid label.
+        target_pos = random.randint(prompt_len, len(tokens) - 1)
+        low = max(0, target_pos - seq_len)
+        high = min(target_pos - 1, len(tokens) - 2)
+        start = random.randint(low, max(low, high))
         chunk = tokens[start:start + seq_len + 1]
         x = chunk[:-1]
         y = chunk[1:]
-        # Ignore next-token targets that belong to the prompt.
         first_target_index = start + 1
         masked = [target if first_target_index + i >= prompt_len else -100
                   for i, target in enumerate(y)]
@@ -151,8 +149,10 @@ def main():
     tokenizer = ByteTokenizer()
     examples, mode = load_examples(source, tokenizer)
     examples = [(p, c) for p, c in examples if c and len(p) + len(c) >= 3]
-    if len(examples) < 2:
-        raise SystemExit("Need at least two usable examples. For instruction training, use JSONL prompt/completion or messages records.")
+    if not examples:
+        raise SystemExit("No usable examples. For instruction training, use JSONL prompt/completion or messages records.")
+    if len(examples) < 2 and mode != "legacy-plain-text":
+        raise SystemExit("Need at least two usable JSONL examples for a train/validation split.")
     if mode == "legacy-plain-text":
         print("WARNING: plain text is legacy LM training, not instruction tuning. Use JSONL prompt/completion data for chat behavior.")
     random.shuffle(examples)
@@ -161,6 +161,8 @@ def main():
         train_examples, val_examples = examples[:split], examples[split:]
     else:
         train_examples, val_examples = examples, examples
+        if mode == "legacy-plain-text":
+            print("WARNING: validation reuses the training text; val_loss is not an independent quality estimate.")
     cfg = ModelConfig(max_seq_len=args.seq_len)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = SeriaTransformer(cfg).to(device)
