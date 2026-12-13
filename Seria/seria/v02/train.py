@@ -27,9 +27,11 @@ def train_pretrain(args):
     configure_cpu(args.cpu_threads); random.seed(args.seed); torch.manual_seed(args.seed)
     text=load_pretraining_text(args.input); tok=SeriaBPETokenizer.from_file(args.tokenizer)
     ids=tok.encode(text,add_bos=True,add_eos=True)
-    if len(ids)<2*(args.seq_len+1): raise ValueError("Need at least two full sequences for independent train/validation splits")
-    split=int(len(ids)*(1-args.validation_fraction)); split=max(args.seq_len+1,min(split,len(ids)-args.seq_len-1))
-    train_ids,val_ids=ids[:split],ids[split:]
+    val_text=load_pretraining_text(args.validation_input)
+    val_ids=tok.encode(val_text,add_bos=True,add_eos=True)
+    if len(ids)<args.seq_len+1 or len(val_ids)<args.seq_len+1:
+        raise ValueError("Training and validation corpora must each contain at least one full sequence")
+    train_ids=ids
     cfg=ModelConfig(vocab_size=tok.vocab_size,max_seq_len=args.seq_len,bos_token_id=tok.bos_token_id,
                     eos_token_id=tok.eos_token_id,pad_token_id=tok.pad_token_id)
     device=torch.device("cuda" if torch.cuda.is_available() else "cpu"); model=SeriaV02(cfg).to(device)
@@ -57,9 +59,8 @@ def train_pretrain(args):
 def train_finetune(args):
     configure_cpu(args.cpu_threads); random.seed(args.seed); torch.manual_seed(args.seed)
     tok=SeriaBPETokenizer.from_file(args.tokenizer); examples=load_instruction_jsonl(args.input,tok)
-    rng=random.Random(args.seed); rng.shuffle(examples); split=max(1,int(len(examples)*0.9))
-    train,val=examples[:split],examples[split:]
-    if not val: raise ValueError("Need at least two examples to create a validation split")
+    rng=random.Random(args.seed); rng.shuffle(examples); train=examples
+    val=load_instruction_jsonl(args.validation_input,tok)
     device=torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if args.init:
         payload=torch.load(args.init,map_location="cpu",weights_only=True)
@@ -91,8 +92,7 @@ def main():
     parser=argparse.ArgumentParser(description="Seria v0.2 training pipeline"); sub=parser.add_subparsers(dest="command",required=True)
     p=sub.add_parser("tokenizer"); p.add_argument("--input",nargs="+",required=True); p.add_argument("--output",default="tokenizers/seria-bpe-4096.json"); p.add_argument("--vocab-size",type=int,default=4096); p.add_argument("--min-frequency",type=int,default=2); p.set_defaults(func=train_tokenizer)
     for name,func in (("pretrain",train_pretrain),("finetune",train_finetune)):
-        p=sub.add_parser(name); p.add_argument("--input",required=True); p.add_argument("--tokenizer",required=True); p.add_argument("--steps",type=int,default=1000); p.add_argument("--batch-size",type=int,default=2); p.add_argument("--seq-len",type=int,default=512); p.add_argument("--lr",type=float,default=1e-4); p.add_argument("--weight-decay",type=float,default=0.1); p.add_argument("--eval-interval",type=int,default=100); p.add_argument("--eval-batches",type=int,default=4); p.add_argument("--cpu-threads",type=int,default=2); p.add_argument("--seed",type=int,default=42); p.add_argument("--output",default="checkpoints/seria-v02.pt"); p.set_defaults(func=func)
-        if name=="pretrain": p.add_argument("--validation-fraction",type=float,default=0.05)
-        else: p.add_argument("--init",default="")
+        p=sub.add_parser(name); p.add_argument("--input",required=True); p.add_argument("--validation-input",required=True); p.add_argument("--tokenizer",required=True); p.add_argument("--steps",type=int,default=1000); p.add_argument("--batch-size",type=int,default=2); p.add_argument("--seq-len",type=int,default=512); p.add_argument("--lr",type=float,default=1e-4); p.add_argument("--weight-decay",type=float,default=0.1); p.add_argument("--eval-interval",type=int,default=100); p.add_argument("--eval-batches",type=int,default=4); p.add_argument("--cpu-threads",type=int,default=2); p.add_argument("--seed",type=int,default=42); p.add_argument("--output",default="checkpoints/seria-v02.pt"); p.set_defaults(func=func)
+        if name=="finetune": p.add_argument("--init",default="")
     args=parser.parse_args(); args.func(args)
 if __name__=="__main__": main()
