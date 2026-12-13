@@ -327,13 +327,29 @@ class KnowledgeEngine:
         self.store = store
         self.researcher = researcher or WebResearcher()
 
+    @staticmethod
+    def _relevance(query: str, page: dict) -> float:
+        stop = {
+            "avec", "dans", "pour", "comment", "pourquoi", "quelle", "quelles",
+            "quel", "quels", "est", "sont", "une", "des", "les", "the", "and",
+            "how", "what", "from", "this", "that", "into", "under", "over",
+        }
+        terms = {w for w in re.findall(r"[\\w]{4,}", query.lower(), flags=re.UNICODE) if w not in stop}
+        if not terms:
+            return 0.0
+        haystack = (page.get("title", "") + " " + page.get("content", "")[:MAX_TEXT_CHARS]).lower()
+        matched = sum(1 for term in terms if term in haystack)
+        return matched / len(terms)
+
     def research_and_learn(self, query: str) -> dict:
         found = self.researcher.search(query, limit=4)
         fetched = []
         for result in found[:4]:
             page = self.researcher.fetch(result["url"])
             if page:
-                fetched.append(page)
+                page["relevance"] = self._relevance(query, page)
+                if page["relevance"] >= 0.20:
+                    fetched.append(page)
         if not fetched:
             return {"searched": True, "learned": 0, "sources": []}
 
