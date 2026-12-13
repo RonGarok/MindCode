@@ -1,6 +1,6 @@
 # MindCode ↔ Seria HTTP/JSON protocol v1
 
-Base URL de production : `https://seria.ton-domaine.fr` derrière un reverse proxy avec certificat TLS valide. Le service écoute par défaut sur localhost ; `SERIA_HOST=0.0.0.0` est nécessaire uniquement si le reverse proxy ou l'hôte PHP doit l'atteindre via le réseau. N'expose pas directement le port 6473 sur Internet. L'adresse IP publique `87.237.53.97:6473` ne doit pas être utilisée en HTTP avec une clé Bearer ; utilise un tunnel/réseau privé ou configure HTTPS.
+Base URL MindCode : `https://87.237.53.97:6473` avec certificat TLS valide contenant le SAN IP `87.237.53.97`. Le serveur peut écouter directement sur `0.0.0.0:6473` uniquement si `SERIA_TLS_CERT` et `SERIA_TLS_KEY` sont configurés. Il refuse le démarrage sur une interface publique en HTTP non chiffré. Si le certificat est auto-signé, le serveur PHP doit faire confiance au certificat via `MINDCODE_MODEL_CAINFO`. Le port doit être filtré au niveau du pare-feu pour limiter les sources.
 
 ## Authentification
 
