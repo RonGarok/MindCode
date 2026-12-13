@@ -38,7 +38,6 @@ def make_instruction_batch(examples,batch_size,seq_len,pad_id,device="cpu",rng=N
     for _ in range(batch_size):
         prompt,completion=rng.choice(examples); tokens=prompt+completion; p_len=len(prompt)
         target=rng.randint(p_len,len(tokens)-1); start=max(0,target-seq_len+1)
-        start=min(start,max(0,p_len-1))
         chunk=tokens[start:start+seq_len+1]; x=chunk[:-1]; y=chunk[1:]
         first_label_pos=start+1; labels=[tok if first_label_pos+i>=p_len else -100 for i,tok in enumerate(y)]
         valid=min(len(x),seq_len); x=x[:seq_len]; labels=labels[:seq_len]
