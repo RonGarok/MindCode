@@ -3,6 +3,7 @@ import json
 import math
 import os
 import secrets
+import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +20,7 @@ TOKENIZER = ByteTokenizer()
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 MODEL = None
 MODEL_ERROR = None
+GENERATION_LOCK = threading.Lock()
 MEMORY = None
 if CFG['allow_memory']:
     memory_path = Path(CFG['memory_db'])
@@ -143,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
             context = min(MODEL.cfg.max_seq_len, CFG['max_context_tokens'])
             ids = ids[-context + 1:]
             x = torch.tensor([ids], dtype=torch.long, device=DEVICE)
-            with torch.inference_mode():
+            with GENERATION_LOCK, torch.inference_mode():
                 generated = MODEL.generate(x, max_new_tokens=max_new, temperature=temperature)
             answer_ids = generated[0, len(ids):].tolist()
             answer = TOKENIZER.decode(answer_ids).strip()
