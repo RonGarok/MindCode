@@ -8,6 +8,7 @@ from seria.v02.model import ModelConfig, SeriaV02
 from seria.v02.tokenizer import SeriaBPETokenizer
 from seria.v02.data import load_instruction_jsonl, make_instruction_batch
 from seria.v02.inference import SeriaV02Runner
+from seria.v02.research import SeriaResearchAssistant
 
 class V02Tests(unittest.TestCase):
     def setUp(self):
@@ -48,6 +49,16 @@ class V02Tests(unittest.TestCase):
         torch.save({"format_version":2,"config":cfg.to_dict(),"model":model.state_dict(),"tokenizer":str(tokenizer_path)},checkpoint)
         runner=SeriaV02Runner.from_checkpoint(checkpoint,device="cpu")
         self.assertIsInstance(runner.generate("Bonjour",max_new_tokens=2),str)
+    def test_research_assistant_passes_sources_and_returns_provenance(self):
+        class FakeRunner:
+            def generate(self,prompt,**kwargs): self.prompt=prompt; return "Réponse test."
+        class FakeStore:
+            def search(self,question,limit=4): return [{"title":"Doc","url":"https://docs.example/test","content":"Extrait documentaire.","confidence":0.9}]
+        runner=FakeRunner(); assistant=SeriaResearchAssistant(runner,FakeStore())
+        result=assistant.ask("Question de recherche ?",web_search=False)
+        self.assertEqual(result["answer"],"Réponse test.")
+        self.assertEqual(result["sources"][0]["url"],"https://docs.example/test")
+        self.assertIn("https://docs.example/test",runner.prompt)
     def test_invalid_config(self):
         with self.assertRaises(ValueError): ModelConfig(d_model=30,n_heads=4).validate()
 
