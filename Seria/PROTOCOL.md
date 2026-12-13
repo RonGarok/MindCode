@@ -1,6 +1,6 @@
 # MindCode ↔ Seria HTTP/JSON protocol v1
 
-Base URL de déploiement MindCode : `http://87.237.53.97:6473` (HTTPS recommandé via reverse proxy). Le service écoute par défaut sur localhost ; `SERIA_HOST=0.0.0.0` est nécessaire pour l'accès distant.
+Base URL de production : `https://seria.ton-domaine.fr` derrière un reverse proxy avec certificat TLS valide. Le service écoute par défaut sur localhost ; `SERIA_HOST=0.0.0.0` est nécessaire uniquement si le reverse proxy ou l'hôte PHP doit l'atteindre via le réseau. N'expose pas directement le port 6473 sur Internet. L'adresse IP publique `87.237.53.97:6473` ne doit pas être utilisée en HTTP avec une clé Bearer ; utilise un tunnel/réseau privé ou configure HTTPS.
 
 ## Authentification
 
