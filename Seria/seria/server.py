@@ -94,6 +94,20 @@ def knowledge_context(items):
     return "\n\n".join(blocks)[:1100]
 
 
+def should_search_web(prompt: str) -> bool:
+    text = prompt.lower()
+    if len(text.strip()) < 12:
+        return False
+    markers = (
+        "?", "comment", "pourquoi", "quand", "où", "quel", "quelle",
+        "quels", "quelles", "qui", "quoi", "explique", "définis",
+        "définition", "documentation", "documentations", "cherche",
+        "recherche", "source", "actuel", "actuelle", "récent", "récente",
+        "aujourd'hui", "latest", "how ", "what ", "why ", "who ",
+    )
+    return any(marker in text for marker in markers)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SeriaHTTP/1"
 
@@ -191,10 +205,18 @@ class Handler(BaseHTTPRequestHandler):
 
             retrieved = KNOWLEDGE.search(user_prompt, limit=2) if KNOWLEDGE else []
             research_info = {"searched": False, "learned": 0, "sources": []}
-            force_search = payload.get("web_search") is True
-            should_search = KNOWLEDGE_ENGINE is not None and (
-                force_search or (CFG["web_search_enabled"] and not retrieved)
-            )
+            web_search_option = payload.get("web_search")
+            if web_search_option is True:
+                should_search = KNOWLEDGE_ENGINE is not None
+            elif web_search_option is False:
+                should_search = False
+            else:
+                should_search = (
+                    KNOWLEDGE_ENGINE is not None
+                    and CFG["web_search_enabled"]
+                    and should_search_web(user_prompt)
+                    and (not retrieved or any(word in user_prompt.lower() for word in ("actuel", "actuelle", "récent", "récente", "aujourd'hui", "dernière", "latest")))
+                )
             if should_search:
                 research_info = KNOWLEDGE_ENGINE.research_and_learn(user_prompt)
                 retrieved = KNOWLEDGE.search(user_prompt, limit=2) if KNOWLEDGE else []
