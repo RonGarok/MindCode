@@ -8,6 +8,8 @@ class AgentPlan:
 
 def route_agent(prompt: str) -> AgentPlan:
     text = prompt.lower()
+    if any(x in text for x in ("skill", "compétence", "crée une règle", "nouvelle règle")):
+        return AgentPlan("skill", "Conçois une fiche Skill concise avec son objectif, ses règles, ses exemples et ses limites. Ne prétends pas l'avoir enregistrée automatiquement.")
     if any(x in text for x in ("traceback", "exception", "bug", "erreur", "ne fonctionne pas")):
         return AgentPlan("debug", "Diagnostique prudemment le problème, distingue les faits des hypothèses et propose un correctif vérifiable.")
     if any(x in text for x in ("readme", "documentation", "documente", "explique")):
