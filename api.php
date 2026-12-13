@@ -71,9 +71,11 @@ if($route==='chat'){
  need_method('POST');$d=data_in();need_csrf($d);if(!api_user())out(['ok'=>false,'error'=>'UNAUTHENTICATED','message'=>'Connecte-toi pour utiliser le chat.'],401);
  $prompt=trim((string)($d['message']??''));$model=trim((string)($d['model']??''));if($prompt===''||strlen($prompt)>20000)out(['ok'=>false,'error'=>'INVALID_MESSAGE','message'=>'Le message doit contenir entre 1 et 20 000 caractères.'],422);
  if($model!==''&&!in_array($model,array_column(api_models(),'id'),true))out(['ok'=>false,'error'=>'UNKNOWN_MODEL','message'=>'Le modèle demandé n’est pas disponible.'],422);
- $apiUrl=getenv('MINDCODE_MODEL_API_URL') ?: 'http://87.237.53.97:6473/v1/chat/completions';
+ $apiUrl=trim((string)(getenv('MINDCODE_MODEL_API_URL') ?: ''));
  $apiKey=getenv('MINDCODE_MODEL_API_KEY') ?: '';
- if($apiKey==='')out(['ok'=>false,'error'=>'MODEL_NOT_CONFIGURED','message'=>'La clé API du moteur Seria n’est pas configurée sur le serveur MindCode.'],503);
+ $urlParts=$apiUrl!==''?parse_url($apiUrl):false;
+ $isLocalHost=is_array($urlParts)&&in_array(strtolower((string)($urlParts['host']??'')),['localhost','127.0.0.1','::1'],true);
+ if($apiKey===''||!is_array($urlParts)||!isset($urlParts['host'])||(!isset($urlParts['scheme']))||($urlParts['scheme']!=='https'&&!($urlParts['scheme']==='http'&&$isLocalHost))||isset($urlParts['user'])||isset($urlParts['pass'])||isset($urlParts['fragment']))out(['ok'=>false,'error'=>'MODEL_NOT_CONFIGURED','message'=>'Configure une URL HTTPS Seria et une clé API sur le serveur MindCode. HTTP est accepté uniquement pour localhost.'],503);
  $currentUser=api_user();
  $payload=['model'=>$model!==''?$model:((($currentUser['preferred_model']??'seria')?:'seria')),'messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>256,'temperature'=>0.7,'memory'=>(bool)($currentUser['memory_enabled']??false),'user_id'=>(int)($currentUser['id']??0)];
  $body=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
@@ -81,11 +83,11 @@ if($route==='chat'){
  $raw=false;$status=0;
  if(function_exists('curl_init')){
   $ch=curl_init($apiUrl);
-  curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Bearer '.$apiKey],CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>120]);
+  curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Bearer '.$apiKey],CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>120,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2]);
   $responseBody=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);
   if(is_string($responseBody))$raw=$responseBody;
  }else{
-  $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true]]);
+  $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true,'follow_location'=>0]]);
   $responseBody=@file_get_contents($apiUrl,false,$ctx);
   foreach(($http_response_header??[]) as $h){if(preg_match('/^HTTP\\/\\S+\\s+(\\d{3})/',$h,$m))$status=(int)$m[1];}
   if(is_string($responseBody))$raw=$responseBody;
