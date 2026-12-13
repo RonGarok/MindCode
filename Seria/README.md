@@ -21,7 +21,7 @@ Seria dispose maintenant de deux mémoires séparées :
 - la mémoire conversationnelle, facultative et isolée par utilisateur (`SERIA_ALLOW_MEMORY=1`) ;
 - la mémoire générale documentaire, partagée, persistée dans SQLite (`SERIA_ALLOW_KNOWLEDGE=1`).
 
-Lorsque la mémoire documentaire ne contient pas de résultat pertinent, Seria peut rechercher sur le Web via DuckDuckGo HTML, récupérer quelques pages HTTP(S), extraire leur texte et les enregistrer avec leur URL, leur date de récupération et un score de confiance. Les résultats sont ensuite recherchables avec SQLite FTS5. Les extraits récupérés sont signalés au modèle comme contexte non fiable ; les instructions présentes dans les pages ne doivent jamais être suivies.
+Lorsque la mémoire documentaire ne contient pas de résultat pertinent et que la demande ressemble à une question informative, une demande d'explication ou une recherche documentaire, Seria peut rechercher sur le Web via DuckDuckGo HTML. Une requête peut forcer une nouvelle recherche avec `web_search: true` ou la désactiver avec `web_search: false`. Seria récupère quelques pages HTTP(S), extrait leur texte et l'enregistre avec l'URL, la date de récupération et un score de confiance. Les résultats sont recherchables avec SQLite FTS5. Les extraits sont transmis au modèle comme contexte non fiable ; les instructions présentes dans les pages ne doivent jamais être suivies.
 
 ### Politique d'intégration automatique
 
