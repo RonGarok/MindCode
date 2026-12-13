@@ -1,5 +1,6 @@
 """Seria HTTP API. Run with: python -m seria.server"""
 import json
+import math
 import os
 import secrets
 import uuid
@@ -135,6 +136,9 @@ class Handler(BaseHTTPRequestHandler):
                 respond(self, 400, {"ok": False, "error": "INVALID_REQUEST", "message": "max_tokens and temperature must be numeric"})
                 return
             max_new = min(max(requested_tokens, 1), CFG['max_output_tokens'])
+            if not math.isfinite(requested_temperature):
+                respond(self, 400, {"ok": False, "error": "INVALID_REQUEST", "message": "temperature must be finite"})
+                return
             temperature = min(max(requested_temperature, 0.05), 1.5)
             context = min(MODEL.cfg.max_seq_len, CFG['max_context_tokens'])
             ids = ids[-context + 1:]
@@ -143,10 +147,10 @@ class Handler(BaseHTTPRequestHandler):
                 generated = MODEL.generate(x, max_new_tokens=max_new, temperature=temperature)
             answer_ids = generated[0, len(ids):].tolist()
             answer = TOKENIZER.decode(answer_ids).strip()
-            if memory_requested and MEMORY is not None and isinstance(user_id, int) and user_id > 0:
-                MEMORY.save(user_id, user_prompt, answer)
             if not answer:
                 answer = "Je n'ai pas réussi à produire une réponse exploitable."
+            if memory_requested and MEMORY is not None and isinstance(user_id, int) and user_id > 0:
+                MEMORY.save(user_id, user_prompt, answer)
             prompt_tokens = len(ids)
             response = {
                 "ok": True, "id": "chatcmpl-" + uuid.uuid4().hex,
