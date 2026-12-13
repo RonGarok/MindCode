@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 from urllib.request import (
-    HTTPRedirectHandler, Request, build_opener, urlopen,
+    HTTPRedirectHandler, Request, build_opener,
 )
 
 USER_AGENT = "SeriaKnowledgeBot/0.2 (+documentation research; contact: admin)"
@@ -119,7 +119,7 @@ def _host(url: str) -> str:
 
 def source_score(url: str) -> float:
     host = _host(url)
-    if host.endswith(".gov") or ".gov." in host or host.endswith(".edu"):
+    if host.endswith(".gov") or host.endswith(".edu"):
         return 0.96
     if any(host == item or host.endswith("." + item) for item in TRUSTED_HOSTS):
         return 0.90
@@ -334,7 +334,7 @@ class KnowledgeEngine:
             "quel", "quels", "est", "sont", "une", "des", "les", "the", "and",
             "how", "what", "from", "this", "that", "into", "under", "over",
         }
-        terms = {w for w in re.findall(r"[\\w]{4,}", query.lower(), flags=re.UNICODE) if w not in stop}
+        terms = {w for w in re.findall(r"[\w]{4,}", query.lower(), flags=re.UNICODE) if w not in stop}
         if not terms:
             return 0.0
         haystack = (page.get("title", "") + " " + page.get("content", "")[:MAX_TEXT_CHARS]).lower()
