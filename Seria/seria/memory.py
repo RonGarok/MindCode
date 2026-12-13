@@ -1,12 +1,13 @@
 """Opt-in per-user memory. Nothing is stored unless the request explicitly opts in."""
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 class MemoryStore:
     def __init__(self, path: str):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS turns (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
