@@ -7,6 +7,7 @@ import torch
 from seria.v02.model import ModelConfig, SeriaV02
 from seria.v02.tokenizer import SeriaBPETokenizer
 from seria.v02.data import load_instruction_jsonl, make_instruction_batch
+from seria.v02.inference import SeriaV02Runner
 
 class V02Tests(unittest.TestCase):
     def setUp(self):
@@ -39,6 +40,14 @@ class V02Tests(unittest.TestCase):
         logits,loss=model(ids,ids)
         self.assertEqual(tuple(logits.shape),(1,ids.size(1),cfg.vocab_size)); self.assertTrue(torch.isfinite(loss))
         self.assertGreaterEqual(model.generate(ids,max_new_tokens=2,temperature=0.05).size(1),ids.size(1))
+    def test_checkpoint_runner_round_trip(self):
+        cfg=ModelConfig(vocab_size=self.tok.vocab_size,d_model=32,n_heads=4,n_layers=2,d_ff=64,max_seq_len=64,
+            bos_token_id=self.tok.bos_token_id,eos_token_id=self.tok.eos_token_id,pad_token_id=self.tok.pad_token_id)
+        model=SeriaV02(cfg); tokenizer_path=self.root/"tokenizer.json"; self.tok.save(tokenizer_path)
+        checkpoint=self.root/"model.pt"
+        torch.save({"format_version":2,"config":cfg.to_dict(),"model":model.state_dict(),"tokenizer":str(tokenizer_path)},checkpoint)
+        runner=SeriaV02Runner.from_checkpoint(checkpoint,device="cpu")
+        self.assertIsInstance(runner.generate("Bonjour",max_new_tokens=2),str)
     def test_invalid_config(self):
         with self.assertRaises(ValueError): ModelConfig(d_model=30,n_heads=4).validate()
 
