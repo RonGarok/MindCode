@@ -24,7 +24,7 @@ Définir au minimum `SERIA_API_KEY` avec une clé longue et aléatoire, puis lan
 python -m seria.server
 ```
 
-Par défaut, le service écoute sur `127.0.0.1:6473`. Pour un serveur distant, configure `SERIA_HOST=0.0.0.0`, protège le port par pare-feu et place un reverse proxy HTTPS devant le service. Ne publie pas directement le service sans clé API.
+Pour servir directement l'API sur `87.237.53.97:6473`, configure `SERIA_HOST=0.0.0.0`, `SERIA_PORT=6473`, `SERIA_TLS_CERT` et `SERIA_TLS_KEY`. Le serveur refuse de démarrer sur une interface publique sans TLS. Le certificat doit contenir l'adresse IP `87.237.53.97` dans son Subject Alternative Name (SAN). Si le certificat est auto-signé, installe sa partie publique sur l'hébergement PHP et définis `MINDCODE_MODEL_CAINFO`. Le port 6473 doit rester filtré par pare-feu pour n'autoriser que l'hôte PHP lorsque possible.
 
 ## Entraînement initial
 
