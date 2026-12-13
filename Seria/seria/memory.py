@@ -25,7 +25,7 @@ class MemoryStore:
         return db
 
     def recent_context(self, user_id: int, limit: int = 4) -> str:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             rows = db.execute(
                 "SELECT user_text, assistant_text FROM turns WHERE user_id=? ORDER BY id DESC LIMIT ?",
                 (user_id, max(1, min(limit, 10)))
