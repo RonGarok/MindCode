@@ -45,4 +45,7 @@ def from_env() -> dict:
         "max_skills_loaded": int(os.getenv("SERIA_MAX_SKILLS_LOADED", "4")),
         "allow_memory": os.getenv("SERIA_ALLOW_MEMORY", "0") == "1",
         "memory_db": os.getenv("SERIA_MEMORY_DB", "storage/memory.sqlite"),
+        "allow_knowledge": os.getenv("SERIA_ALLOW_KNOWLEDGE", "1") == "1",
+        "knowledge_db": os.getenv("SERIA_KNOWLEDGE_DB", "storage/knowledge.sqlite"),
+        "web_search_enabled": os.getenv("SERIA_WEB_SEARCH", "1") == "1",
     }
