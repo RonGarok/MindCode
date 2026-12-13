@@ -1,21 +1,14 @@
 <?php
 declare(strict_types=1);
 
-// Private configuration lives outside the document root:
-// if the site is /home/account/public_html, use /home/account/private/mindcode.php.
-$mindcodePrivateConfigPath = dirname(__DIR__) . '/private/mindcode.php';
-$mindcodePrivateConfig = is_file($mindcodePrivateConfigPath)
-    ? require $mindcodePrivateConfigPath
-    : [];
-if (!is_array($mindcodePrivateConfig)) {
-    error_log('MindCode: private config must return an array.');
-    $mindcodePrivateConfig = [];
-}
-function mindcode_setting(string $key, string $default = ''): string {
-    global $mindcodePrivateConfig;
-    $value = $mindcodePrivateConfig[$key] ?? getenv($key);
-    return is_string($value) ? $value : $default;
-}
+// ========================================
+// MINDCODE CONFIGURATION (SERVER SIDE ONLY)
+// ========================================
+// This file is PHP: these values are never sent to the browser.
+define('MINDCODE_MODEL_API_URL', 'https://87.237.53.97:6473/v1/chat/completions');
+define('MINDCODE_MODEL_API_KEY', 'REPLACE_WITH_YOUR_SERIA_API_KEY');
+define('MINDCODE_MODEL_CAINFO', '/absolute/path/to/seria.crt'); // Empty if using a publicly trusted certificate.
+
 require_once __DIR__ . '/model_registry.php';
 ini_set('display_errors','0'); ini_set('log_errors','1');
 set_exception_handler(static function (Throwable $e): void {
@@ -87,8 +80,8 @@ if($route==='chat'){
  need_method('POST');$d=data_in();need_csrf($d);if(!api_user())out(['ok'=>false,'error'=>'UNAUTHENTICATED','message'=>'Connecte-toi pour utiliser le chat.'],401);
  $prompt=trim((string)($d['message']??''));$model=trim((string)($d['model']??''));if($prompt===''||strlen($prompt)>20000)out(['ok'=>false,'error'=>'INVALID_MESSAGE','message'=>'Le message doit contenir entre 1 et 20 000 caractères.'],422);
  if($model!==''&&!in_array($model,array_column(api_models(),'id'),true))out(['ok'=>false,'error'=>'UNKNOWN_MODEL','message'=>'Le modèle demandé n’est pas disponible.'],422);
- $apiUrl=trim((string)(mindcode_setting('MINDCODE_MODEL_API_URL', 'https://87.237.53.97:6473/v1/chat/completions')));
- $apiKey=mindcode_setting('MINDCODE_MODEL_API_KEY');
+ $apiUrl=trim((string)(MINDCODE_MODEL_API_URL));
+ $apiKey=MINDCODE_MODEL_API_KEY;
  $urlParts=$apiUrl!==''?parse_url($apiUrl):false;
  $isLocalHost=is_array($urlParts)&&in_array(strtolower((string)($urlParts['host']??'')),['localhost','127.0.0.1','::1'],true);
  if($apiKey===''||!is_array($urlParts)||!isset($urlParts['host'])||(!isset($urlParts['scheme']))||($urlParts['scheme']!=='https'&&!($urlParts['scheme']==='http'&&$isLocalHost))||isset($urlParts['user'])||isset($urlParts['pass'])||isset($urlParts['fragment']))out(['ok'=>false,'error'=>'MODEL_NOT_CONFIGURED','message'=>'Configure une URL HTTPS Seria et une clé API sur le serveur MindCode. HTTP est accepté uniquement pour localhost.'],503);
@@ -96,7 +89,7 @@ if($route==='chat'){
  $payload=['model'=>$model!==''?$model:((($currentUser['preferred_model']??'seria')?:'seria')),'messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>256,'temperature'=>0.7,'memory'=>(bool)($currentUser['memory_enabled']??false),'user_id'=>(int)($currentUser['id']??0)];
  $body=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
  $headers="Content-Type: application/json\r\nAccept: application/json\r\nAuthorization: Bearer ".$apiKey."\r\n";
- $caInfo=trim((string)(mindcode_setting('MINDCODE_MODEL_CAINFO')));
+ $caInfo=trim((string)(MINDCODE_MODEL_CAINFO));
  $raw=false;$status=0;
  if(function_exists('curl_init')){
   $ch=curl_init($apiUrl);
