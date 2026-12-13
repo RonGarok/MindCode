@@ -8,26 +8,37 @@ import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
 import torch
+
 from .config import ModelConfig, from_env
 from .model import SeriaTransformer
-from .tokenizer import ByteTokenizer, BOS
+from .tokenizer import ByteTokenizer
 from .agents import build_prompt
 from .memory import MemoryStore
 
 ROOT = Path(__file__).resolve().parents[1]
 CFG = from_env()
-TOKENIZER = ByteTokenizer()
+# CPU thread oversubscription can make a small model slower under concurrent HTTP load.
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+if DEVICE == "cpu":
+    cpu_threads = int(os.getenv("SERIA_CPU_THREADS", str(max(1, min(4, os.cpu_count() or 1)))))
+    torch.set_num_threads(max(1, cpu_threads))
+    try:
+        torch.set_num_interop_threads(1)
+    except RuntimeError:
+        pass
+TOKENIZER = ByteTokenizer()
 MODEL = None
 MODEL_ERROR = None
 GENERATION_LOCK = threading.Lock()
 MEMORY = None
-if CFG['allow_memory']:
-    memory_path = Path(CFG['memory_db'])
+if CFG["allow_memory"]:
+    memory_path = Path(CFG["memory_db"])
     if not memory_path.is_absolute():
         memory_path = ROOT / memory_path
     MEMORY = MemoryStore(str(memory_path))
+
 
 def load_model():
     global MODEL, MODEL_ERROR
@@ -51,6 +62,7 @@ def load_model():
         MODEL_ERROR = f"Checkpoint load failed: {type(exc).__name__}"
         MODEL = None
 
+
 def respond(handler, status, data):
     raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
     handler.send_response(status)
@@ -61,15 +73,21 @@ def respond(handler, status, data):
     handler.end_headers()
     handler.wfile.write(raw)
 
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SeriaHTTP/1"
+
     def log_message(self, fmt, *args):
-        # Avoid writing prompt bodies or authorization headers to logs.
         super().log_message(fmt, *args)
 
     def do_GET(self):
         if self.path == "/health":
-            respond(self, 200, {"ok": True, "service": "seria", "model": CFG["model_id"], "ready": MODEL is not None})
+            respond(self, 200, {
+                "ok": True, "service": "seria", "model": CFG["model_id"],
+                "ready": MODEL is not None, "device": DEVICE,
+                "context_bytes": MODEL.cfg.max_seq_len if MODEL else 0,
+                "error": MODEL_ERROR,
+            })
             return
         if self.path == "/v1/models":
             if not self.authorized():
@@ -107,44 +125,62 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             respond(self, 400, {"ok": False, "error": "INVALID_REQUEST", "message": "JSON object expected"})
             return
-        model_id = str(payload.get("model", CFG["model_id"]))
-        if model_id != CFG["model_id"]:
+        if str(payload.get("model", CFG["model_id"])) != CFG["model_id"]:
             respond(self, 404, {"ok": False, "error": "UNKNOWN_MODEL", "message": "Requested model is not hosted here"})
             return
         if MODEL is None:
-            respond(self, 503, {"ok": False, "error": "MODEL_NOT_TRAINED", "message": "Seria has no trained checkpoint yet"})
+            respond(self, 503, {"ok": False, "error": "MODEL_NOT_TRAINED", "message": MODEL_ERROR or "No checkpoint loaded"})
             return
+
         messages = payload.get("messages")
         if isinstance(messages, list):
-            user_parts = [str(m.get("content", "")) for m in messages if isinstance(m, dict) and m.get("role") == "user"]
-            user_prompt = "\n".join(user_parts)
+            # Preserve the latest user request; include only bounded recent context.
+            conversation = []
+            for item in messages[-8:]:
+                if isinstance(item, dict) and item.get("role") in ("system", "user", "assistant"):
+                    conversation.append((str(item["role"]).upper(), str(item.get("content", ""))))
+            if not conversation or not any(role == "USER" for role, _ in conversation):
+                respond(self, 400, {"ok": False, "error": "INVALID_REQUEST", "message": "messages must contain at least one user message"})
+                return
+            user_prompt = next((content for role, content in reversed(conversation) if role == "USER"), "")
         else:
             user_prompt = str(payload.get("message", payload.get("prompt", "")))
+            conversation = [("USER", user_prompt)]
+
         if not user_prompt.strip() or len(user_prompt) > 20000:
             respond(self, 400, {"ok": False, "error": "INVALID_REQUEST", "message": "A prompt between 1 and 20000 characters is required"})
             return
         try:
-            memory_requested = payload.get('memory') is True
-            user_id = payload.get('user_id')
-            memory_context = ''
+            memory_requested = payload.get("memory") is True
+            user_id = payload.get("user_id")
+            memory_context = ""
             if memory_requested and MEMORY is not None and isinstance(user_id, int) and user_id > 0:
                 memory_context = MEMORY.recent_context(user_id)
-            full_prompt = (('### MEMORY (opt-in)\n' + memory_context + '\n') if memory_context else '') + user_prompt
-            prompt, agent = build_prompt(full_prompt, max_skills=CFG['max_skills_loaded'], max_context_chars=12000)
+
+            if messages and isinstance(messages, list):
+                if memory_context:
+                    conversation.insert(0, ("SYSTEM", "Contexte mémoire (fourni explicitement) : " + memory_context))
+                system_text = "\n".join(content for role, content in conversation if role == "SYSTEM")
+                user_text = "\n".join(f"### {role}\n{content}" for role, content in conversation if role != "SYSTEM")
+                prompt_input = (system_text + "\n" if system_text else "") + user_text
+            else:
+                prompt_input = (("Contexte mémoire : " + memory_context + "\n") if memory_context else "") + user_prompt
+
+            prompt, agent = build_prompt(prompt_input)
             ids = TOKENIZER.encode(prompt, add_bos=True)
             try:
-                requested_tokens = int(payload.get('max_tokens', CFG['max_output_tokens']))
-                requested_temperature = float(payload.get('temperature', 0.7))
+                requested_tokens = int(payload.get("max_tokens", CFG["max_output_tokens"]))
+                requested_temperature = float(payload.get("temperature", 0.7))
             except (TypeError, ValueError):
                 respond(self, 400, {"ok": False, "error": "INVALID_REQUEST", "message": "max_tokens and temperature must be numeric"})
                 return
-            max_new = min(max(requested_tokens, 1), CFG['max_output_tokens'])
+            max_new = min(max(requested_tokens, 1), CFG["max_output_tokens"])
             if not math.isfinite(requested_temperature):
                 respond(self, 400, {"ok": False, "error": "INVALID_REQUEST", "message": "temperature must be finite"})
                 return
             temperature = min(max(requested_temperature, 0.05), 1.5)
-            context = min(MODEL.cfg.max_seq_len, CFG['max_context_tokens'])
-            ids = ids[-context + 1:]
+            context = MODEL.cfg.max_seq_len
+            ids = ids[-context:]
             x = torch.tensor([ids], dtype=torch.long, device=DEVICE)
             with GENERATION_LOCK, torch.inference_mode():
                 generated = MODEL.generate(x, max_new_tokens=max_new, temperature=temperature)
@@ -159,11 +195,12 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True, "id": "chatcmpl-" + uuid.uuid4().hex,
                 "model": CFG["model_id"], "agent": agent, "message": answer,
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": answer}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": len(answer_ids), "total_tokens": prompt_tokens + len(answer_ids)}
+                "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": len(answer_ids), "total_tokens": prompt_tokens + len(answer_ids)},
             }
             respond(self, 200, response)
         except Exception as exc:
             respond(self, 500, {"ok": False, "error": "INTERNAL_ERROR", "message": "Generation failed: " + type(exc).__name__})
+
 
 def main():
     if not CFG["api_key"]:
@@ -181,8 +218,9 @@ def main():
         tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(certfile=cert_file, keyfile=key_file)
         server.socket = tls.wrap_socket(server.socket, server_side=True)
-    print("Seria listening on {}:{} ({}); tls={}; trained={}".format(CFG["host"], CFG["port"], DEVICE, bool(cert_file), MODEL is not None))
+    print(f"Seria listening on {CFG['host']}:{CFG['port']} ({DEVICE}); tls={bool(cert_file)}; trained={MODEL is not None}; cpu_threads={torch.get_num_threads()}")
     server.serve_forever()
+
 
 if __name__ == "__main__":
     main()
