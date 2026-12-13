@@ -200,7 +200,6 @@ class Handler(BaseHTTPRequestHandler):
                 retrieved = KNOWLEDGE.search(user_prompt, limit=2) if KNOWLEDGE else []
 
             doc_context = knowledge_context(retrieved)
-            combined_context = "\n".join(x for x in (memory_context, doc_context) if x)
             if messages and isinstance(messages, list):
                 if memory_context:
                     conversation.insert(0, ("SYSTEM", "Contexte mémoire utilisateur : " + memory_context))
