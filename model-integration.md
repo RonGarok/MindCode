@@ -7,10 +7,10 @@ Format : `id` ou `id|Nom affiché`, une entrée par ligne. Le PHP met le registr
 ## Proxy PHP → Seria
 
 Variables d'environnement sur l'hébergement PHP :
-- `MINDCODE_MODEL_API_URL=http://87.237.53.97:6473/v1/chat/completions`
+- `MINDCODE_MODEL_API_URL=https://seria.ton-domaine.fr/v1/chat/completions`
 - `MINDCODE_MODEL_API_KEY=<même secret que SERIA_API_KEY>`
 
-Le navigateur n'accède jamais directement à l'adresse IP et ne reçoit jamais la clé. La préférence `memory_enabled` est désactivée par défaut dans le compte ; elle est envoyée au moteur uniquement après activation explicite. Le serveur Seria doit aussi avoir `SERIA_ALLOW_MEMORY=1`. Le site envoie `POST /api.php?route=chat` avec session + CSRF ; PHP vérifie le compte, le prompt et le modèle, puis relaie en Bearer token au moteur.
+Le navigateur n'accède jamais directement à l'adresse IP et ne reçoit jamais la clé. Le proxy PHP refuse HTTP sur un hôte public : configure un nom de domaine avec certificat TLS et un reverse proxy HTTPS devant Seria. HTTP n'est accepté que pour localhost en développement. La préférence `memory_enabled` est désactivée par défaut dans le compte ; elle est envoyée au moteur uniquement après activation explicite. Le serveur Seria doit aussi avoir `SERIA_ALLOW_MEMORY=1`. Le site envoie `POST /api.php?route=chat` avec session + CSRF ; PHP vérifie le compte, le prompt et le modèle, puis relaie en Bearer token au moteur.
 
 ## Protocole Seria
 
