@@ -1,0 +1,23 @@
+name: Seria tests
+
+on:
+  push:
+    paths:
+      - "Seria/**"
+      - ".github/workflows/seria-tests.yml"
+  pull_request:
+    paths:
+      - "Seria/**"
+      - ".github/workflows/seria-tests.yml"
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run standard-library tests
+        working-directory: Seria
+        run: python -m unittest discover -s tests -v
