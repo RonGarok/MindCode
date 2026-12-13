@@ -1,9 +1,24 @@
-# Contrat Web ↔ Model
+# Contrat Web ↔ Seria
 
-Le site lit `models.txt` à la racine du dépôt. Format : `id` ou `id|Nom affiché`, une entrée par ligne. Le modèle sélectionné est enregistré dans `users.preferred_model`.
+Le registre canonique est `models.txt` sur la branche `model`, lu par le serveur PHP depuis :
+`https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt`.
+Format : `id` ou `id|Nom affiché`, une entrée par ligne. Le PHP met le registre en cache 60 secondes. Le modèle sélectionné est enregistré dans `users.preferred_model`.
 
-Routes attendues :
-- `GET /api/v1/models` → `{ok:true,models:[{id,label}]}`
-- `POST /api/v1/chat` avec `{message,model}`, session authentifiée et jeton CSRF.
+## Proxy PHP → Seria
 
-Le chat renvoie actuellement `503 MODEL_NOT_CONNECTED` sans inventer de réponse. Le moteur devra valider le modèle côté serveur, appliquer les limites de contexte et de génération, puis retourner une réponse JSON, par exemple `{ok:true,message:{role:"assistant",content:"..."}}`.
+Variables d'environnement sur l'hébergement PHP :
+- `MINDCODE_MODEL_API_URL=http://87.237.53.97:6473/v1/chat/completions`
+- `MINDCODE_MODEL_API_KEY=<même secret que SERIA_API_KEY>`
+
+Le navigateur n'accède jamais directement à l'adresse IP et ne reçoit jamais la clé. Le site envoie `POST /api.php?route=chat` avec session + CSRF ; PHP vérifie le compte, le prompt et le modèle, puis relaie en Bearer token au moteur.
+
+## Protocole Seria
+
+- `GET /health` (état public sans secret)
+- `GET /v1/models` (Bearer)
+- `POST /v1/chat/completions` (Bearer)
+- alias `POST /api/v1/chat`
+
+Voir `Seria/PROTOCOL.md` dans la branche `model`. Toutes les réponses sont JSON. Erreurs attendues : `MODEL_NOT_TRAINED`, `UNKNOWN_MODEL`, `UNAUTHORIZED`, `MODEL_UNAVAILABLE`.
+
+Le service renvoie `503 MODEL_NOT_TRAINED` tant que les poids entraînés n'existent pas. Le site transmet alors l'erreur au chat au lieu de présenter une réponse inventée.
