@@ -132,6 +132,9 @@
           body: JSON.stringify({ message, model: select?.value || '' })
         });
         const data = await readJson(response);
+        if (!response.ok || !data.ok) {
+          throw new Error(data.message || data.error || `Erreur du moteur (HTTP ${response.status}).`);
+        }
 
         const assistantMessage = document.createElement('div');
         assistantMessage.className = 'message assistant-message';
@@ -140,9 +143,7 @@
         assistantMessage.appendChild(answer);
         messages.appendChild(assistantMessage);
 
-        status.textContent = data.error === 'MODEL_NOT_CONNECTED'
-          ? 'Le moteur sera connecté depuis la branche model.'
-          : (data.message || 'Erreur.');
+        status.textContent = 'Réponse de Seria reçue · ' + (data.model || select?.value || 'modèle');
       } catch (error) {
         status.textContent = error.message || 'Impossible de contacter MindCode.';
       }
