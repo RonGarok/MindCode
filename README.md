@@ -37,7 +37,7 @@ Le fichier `models.txt` est volontairement vide sur `main` et `web`. Une ligne p
 - PATCH `/api/v1/account/settings`
 - POST `/api/v1/chat`
 
-Les réponses de l'API sont au format JSON, y compris les erreurs PHP interceptables. Le chat répond `503 MODEL_NOT_CONNECTED` jusqu'au raccordement du moteur de la branche `model` ; il ne simule pas de réponse.
+Les formulaires et le JavaScript appellent directement `api.php?route=...` pour ne pas dépendre de `mod_rewrite`. Les URLs propres `/api/v1/...` restent disponibles via `.htaccess`. Les réponses de l'API sont au format JSON, y compris les erreurs PHP interceptables. Le chat répond `503 MODEL_NOT_CONNECTED` jusqu'au raccordement du moteur de la branche `model` ; il ne simule pas de réponse.
 
 ## Sécurité et limites connues
 Mots de passe traités par `password_hash()` / `password_verify()`, PDO préparé, validation serveur, jetons CSRF, session régénérée après connexion et cookie HttpOnly/SameSite. Avant toute ouverture publique, ajouter vérification d'e-mail, récupération de mot de passe, limitation de débit, journalisation, tests de sécurité et stockage DB hors webroot.
