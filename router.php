@@ -26,6 +26,12 @@ if (str_starts_with($uriPath, '/assets/')) {
     exit('Not found');
 }
 
+// Autoriser aussi l'endpoint PHP direct utilisé comme solution de repli sans mod_rewrite.
+if ($uriPath === '/api.php') {
+    require __DIR__ . '/api.php';
+    exit;
+}
+
 // Reproduire la règle Apache pour l'API.
 if (preg_match('~^/api/v1/?(.*)$~', $uriPath, $matches)) {
     $_GET['route'] = trim($matches[1], '/');
