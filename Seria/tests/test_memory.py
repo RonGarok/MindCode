@@ -15,7 +15,7 @@ class MemoryStoreTests(unittest.TestCase):
             context = store.recent_context(1, limit=10)
             self.assertNotIn("private question", context)
             self.assertIn("question 23", context)
-            self.assertNotIn("question 1", context)
+            self.assertNotIn("Utilisateur: question 1\n", context)
 
             other = store.recent_context(2)
             self.assertIn("private question", other)
