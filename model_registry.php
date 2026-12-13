@@ -14,7 +14,7 @@ function mindcode_models(): array {
     if (!is_string($raw)) {
         $context = stream_context_create(['http' => [
             'timeout' => 3,
-            'ignore_errors' => true,
+            'ignore_errors' => false,
             'header' => "User-Agent: MindCode-Web\r\nAccept: text/plain\r\n"
         ]]);
         $remote = @file_get_contents('https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt', false, $context);
