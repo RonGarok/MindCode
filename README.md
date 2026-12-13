@@ -9,11 +9,24 @@ Interface PHP/HTML/CSS/JavaScript du projet MindCode.
 - Sélecteur de modèles alimenté par le fichier racine `models.txt`.
 - API JSON versionnée et point d'intégration du chat pour la branche `model`.
 
-## Installation
-PHP 8.1+ avec PDO SQLite, Apache avec mod_rewrite et .htaccess activés. Déployer la branche `web`, vérifier les droits d'écriture sur `storage/`, puis ouvrir `/register`. HTTPS est requis en production. La variable d'environnement `MINDCODE_DB_PATH` permet de placer la base SQLite hors de la racine publique.
+## Prérequis
+PHP 8.1+ avec les extensions PDO et PDO SQLite. En hébergement Apache, activer `mod_rewrite` et autoriser les fichiers `.htaccess`. Le dossier `storage/` doit être accessible en écriture par PHP. HTTPS est requis en production.
+
+## Lancement local (serveur PHP intégré)
+Depuis la racine du dépôt :
+
+```bash
+php -S localhost:8000 router.php
+```
+
+Puis ouvrir `http://localhost:8000`. **Ne lance pas seulement `php -S localhost:8000`** : le serveur PHP intégré ignore les règles `.htaccess`. Le fichier `router.php` fourni reproduit le routage des pages et de l'API pour le développement local.
+
+Pour Apache, utiliser simplement les règles de `.htaccess`.
+
+La variable d'environnement `MINDCODE_DB_PATH` permet de placer la base SQLite hors de la racine publique.
 
 ## Registre de modèles
-Le fichier `models.txt` est volontairement vide sur `main`. Une ligne par modèle, au format `identifiant` ou `identifiant|Nom affiché`. Les lignes vides et commentaires commençant par # sont ignorés. Aucun modèle n'est sélectionnable tant que le fichier est vide.
+Le fichier `models.txt` est volontairement vide sur `main` et `web`. Une ligne par modèle, au format `identifiant` ou `identifiant|Nom affiché`. Les lignes vides et commentaires commençant par # sont ignorés. Aucun modèle n'est sélectionnable tant que le fichier est vide.
 
 ## API
 - POST `/api/v1/auth/register`
@@ -24,7 +37,7 @@ Le fichier `models.txt` est volontairement vide sur `main`. Une ligne par modèl
 - PATCH `/api/v1/account/settings`
 - POST `/api/v1/chat`
 
-Le chat répond `503 MODEL_NOT_CONNECTED` jusqu'au raccordement du moteur de la branche `model`. Il ne simule pas de réponse.
+Les réponses de l'API sont au format JSON, y compris les erreurs PHP interceptables. Le chat répond `503 MODEL_NOT_CONNECTED` jusqu'au raccordement du moteur de la branche `model` ; il ne simule pas de réponse.
 
-## Sécurité
+## Sécurité et limites connues
 Mots de passe traités par `password_hash()` / `password_verify()`, PDO préparé, validation serveur, jetons CSRF, session régénérée après connexion et cookie HttpOnly/SameSite. Avant toute ouverture publique, ajouter vérification d'e-mail, récupération de mot de passe, limitation de débit, journalisation, tests de sécurité et stockage DB hors webroot.
