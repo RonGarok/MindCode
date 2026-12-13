@@ -10,6 +10,7 @@ from .config import ModelConfig, from_env
 from .model import SeriaTransformer
 from .tokenizer import ByteTokenizer, BOS
 from .agents import build_prompt
+from .memory import MemoryStore
 
 ROOT = Path(__file__).resolve().parents[1]
 CFG = from_env()
@@ -17,6 +18,12 @@ TOKENIZER = ByteTokenizer()
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 MODEL = None
 MODEL_ERROR = None
+MEMORY = None
+if CFG['allow_memory']:
+    memory_path = Path(CFG['memory_db'])
+    if not memory_path.is_absolute():
+        memory_path = ROOT / memory_path
+    MEMORY = MemoryStore(str(memory_path))
 
 def load_model():
     global MODEL, MODEL_ERROR
@@ -113,17 +120,31 @@ class Handler(BaseHTTPRequestHandler):
             respond(self, 400, {"ok": False, "error": "INVALID_REQUEST", "message": "A prompt between 1 and 20000 characters is required"})
             return
         try:
-            prompt, agent = build_prompt(user_prompt)
+            memory_requested = payload.get('memory') is True
+            user_id = payload.get('user_id')
+            memory_context = ''
+            if memory_requested and MEMORY is not None and isinstance(user_id, int) and user_id > 0:
+                memory_context = MEMORY.recent_context(user_id)
+            full_prompt = (('### MEMORY (opt-in)\\n' + memory_context + '\\n') if memory_context else '') + user_prompt
+            prompt, agent = build_prompt(full_prompt, max_skills=CFG['max_skills_loaded'], max_context_chars=12000)
             ids = TOKENIZER.encode(prompt, add_bos=True)
-            max_new = min(max(int(payload.get("max_tokens", 256)), 1), 512)
-            temperature = min(max(float(payload.get("temperature", 0.7)), 0.05), 1.5)
-            context = MODEL.cfg.max_seq_len
+            try:
+                requested_tokens = int(payload.get('max_tokens', CFG['max_output_tokens']))
+                requested_temperature = float(payload.get('temperature', 0.7))
+            except (TypeError, ValueError):
+                respond(self, 400, {"ok": False, "error": "INVALID_REQUEST", "message": "max_tokens and temperature must be numeric"})
+                return
+            max_new = min(max(requested_tokens, 1), CFG['max_output_tokens'])
+            temperature = min(max(requested_temperature, 0.05), 1.5)
+            context = min(MODEL.cfg.max_seq_len, CFG['max_context_tokens'])
             ids = ids[-context + 1:]
             x = torch.tensor([ids], dtype=torch.long, device=DEVICE)
             with torch.inference_mode():
                 generated = MODEL.generate(x, max_new_tokens=max_new, temperature=temperature)
             answer_ids = generated[0, len(ids):].tolist()
             answer = TOKENIZER.decode(answer_ids).strip()
+            if memory_requested and MEMORY is not None and isinstance(user_id, int) and user_id > 0:
+                MEMORY.save(user_id, user_prompt, answer)
             if not answer:
                 answer = "Je n'ai pas réussi à produire une réponse exploitable."
             prompt_tokens = len(ids)
