@@ -1,0 +1,65 @@
+import json
+import random
+import tempfile
+import unittest
+from pathlib import Path
+import torch
+from seria.v02.model import ModelConfig, SeriaV02
+from seria.v02.tokenizer import SeriaBPETokenizer
+from seria.v02.data import load_instruction_jsonl, make_instruction_batch
+from seria.v02.inference import SeriaV02Runner
+from seria.v02.research import SeriaResearchAssistant
+
+class V02Tests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
+        self.corpus=self.root/"corpus.txt"
+        self.corpus.write_text(("La programmation informatique utilise des algorithmes. Python permet de manipuler des données. Linux est un système. " * 100),encoding="utf-8")
+        self.tok=SeriaBPETokenizer.train([self.corpus],vocab_size=512,min_frequency=2)
+    def tearDown(self): self.tmp.cleanup()
+    def test_utf8_round_trip(self):
+        text="Électronique, réseau et programmation : été déjà."
+        self.assertEqual(self.tok.decode(self.tok.encode(text)),text)
+        self.assertEqual(len({self.tok.pad_token_id,self.tok.bos_token_id,self.tok.eos_token_id}),3)
+    def test_save_load(self):
+        path=self.root/"tokenizer.json"; self.tok.save(path)
+        loaded=SeriaBPETokenizer.from_file(path)
+        self.assertEqual(loaded.encode("Bonjour été"),self.tok.encode("Bonjour été"))
+    def test_instruction_batch_has_completion_labels(self):
+        path=self.root/"train.jsonl"
+        rows=[{"messages":[{"role":"user","content":"Question ?"},{"role":"assistant","content":"Réponse correcte."}]},
+              {"prompt":"Question longue ?","completion":"Une deuxième réponse."}]
+        path.write_text("\n".join(json.dumps(x,ensure_ascii=False) for x in rows),encoding="utf-8")
+        examples=load_instruction_jsonl(path,self.tok)
+        x,y=make_instruction_batch(examples,2,64,self.tok.pad_token_id,rng=random.Random(3))
+        self.assertEqual(tuple(x.shape),(2,64)); self.assertEqual(tuple(y.shape),(2,64))
+        self.assertTrue(torch.any(y!=-100))
+    def test_model_forward_and_generate(self):
+        cfg=ModelConfig(vocab_size=self.tok.vocab_size,d_model=32,n_heads=4,n_layers=2,d_ff=64,max_seq_len=64,
+            bos_token_id=self.tok.bos_token_id,eos_token_id=self.tok.eos_token_id,pad_token_id=self.tok.pad_token_id)
+        model=SeriaV02(cfg); ids=torch.tensor([[self.tok.bos_token_id,*self.tok.encode("Salut")]])
+        logits,loss=model(ids,ids)
+        self.assertEqual(tuple(logits.shape),(1,ids.size(1),cfg.vocab_size)); self.assertTrue(torch.isfinite(loss))
+        self.assertGreaterEqual(model.generate(ids,max_new_tokens=2,temperature=0.05).size(1),ids.size(1))
+    def test_checkpoint_runner_round_trip(self):
+        cfg=ModelConfig(vocab_size=self.tok.vocab_size,d_model=32,n_heads=4,n_layers=2,d_ff=64,max_seq_len=64,
+            bos_token_id=self.tok.bos_token_id,eos_token_id=self.tok.eos_token_id,pad_token_id=self.tok.pad_token_id)
+        model=SeriaV02(cfg); tokenizer_path=self.root/"tokenizer.json"; self.tok.save(tokenizer_path)
+        checkpoint=self.root/"model.pt"
+        torch.save({"format_version":2,"config":cfg.to_dict(),"model":model.state_dict(),"tokenizer":str(tokenizer_path)},checkpoint)
+        runner=SeriaV02Runner.from_checkpoint(checkpoint,device="cpu")
+        self.assertIsInstance(runner.generate("Bonjour",max_new_tokens=2),str)
+    def test_research_assistant_passes_sources_and_returns_provenance(self):
+        class FakeRunner:
+            def generate(self,prompt,**kwargs): self.prompt=prompt; return "Réponse test."
+        class FakeStore:
+            def search(self,question,limit=4): return [{"title":"Doc","url":"https://docs.example/test","content":"Extrait documentaire.","confidence":0.9}]
+        runner=FakeRunner(); assistant=SeriaResearchAssistant(runner,FakeStore())
+        result=assistant.ask("Question de recherche ?",web_search=False)
+        self.assertEqual(result["answer"],"Réponse test.")
+        self.assertEqual(result["sources"][0]["url"],"https://docs.example/test")
+        self.assertIn("https://docs.example/test",runner.prompt)
+    def test_invalid_config(self):
+        with self.assertRaises(ValueError): ModelConfig(d_model=30,n_heads=4).validate()
+
+if __name__=="__main__": unittest.main()
