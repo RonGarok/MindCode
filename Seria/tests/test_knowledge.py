@@ -2,7 +2,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from seria.knowledge import KnowledgeStore, source_score, _extract
+from seria.knowledge import KnowledgeStore, KnowledgeEngine, source_score, _extract
+
+
+class FakeResearcher:
+    def __init__(self, pages):
+        self.pages = pages
+
+    def search(self, query, limit=4):
+        return [{"url": page["url"], "title": page["title"], "snippet": ""} for page in self.pages[:limit]]
+
+    def fetch(self, url):
+        return next((page for page in self.pages if page["url"] == url), None)
 
 
 class KnowledgeTests(unittest.TestCase):
@@ -35,6 +46,33 @@ class KnowledgeTests(unittest.TestCase):
             results = store.search("Python SQLite database connection", limit=2)
             self.assertTrue(results)
             self.assertIn("sqlite3", results[0]["content"])
+            self.assertEqual(store.count(), 1)
+
+    def test_auto_learning_requires_trusted_or_independent_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = KnowledgeStore(str(Path(tmp) / "knowledge.sqlite"))
+            content = (
+                "Python SQLite documentation describes database connections and SQL execution. "
+                "The Python sqlite3 module supports transactions, parameterized queries, cursors "
+                "and safe database access for applications."
+            )
+            one_blog = FakeResearcher([{
+                "url": "https://random-blog.example/python-sqlite",
+                "title": "Python SQLite documentation",
+                "content": content,
+                "confidence": 0.48,
+            }])
+            rejected = KnowledgeEngine(store, one_blog).research_and_learn("Python SQLite documentation")
+            self.assertEqual(rejected["learned"], 0)
+
+            official = FakeResearcher([{
+                "url": "https://docs.python.org/3/library/sqlite3.html",
+                "title": "Python SQLite documentation",
+                "content": content,
+                "confidence": 0.90,
+            }])
+            accepted = KnowledgeEngine(store, official).research_and_learn("Python SQLite documentation")
+            self.assertEqual(accepted["learned"], 1)
             self.assertEqual(store.count(), 1)
 
 
