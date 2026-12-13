@@ -47,3 +47,20 @@ A checkpoint stores format_version=2, model config, state dict, stage metadata a
 ## Limitations
 
 This is a compact research baseline, not a competitive foundation model. BPE reduces sequence length but does not create knowledge or reasoning ability. Web research remains an external retrieval system; sources must be checked and citations must be traceable. This stack does not yet implement semantic source verification, retrieval evaluation, KV cache, distributed training, or automatic dataset licensing checks.
+
+## Runtime and research-assisted API
+
+The v0.2 runner and API are separate from the legacy byte-tokenizer server:
+
+    SERIA_API_KEY='replace-with-a-long-random-secret' \
+    SERIA_V02_CHECKPOINT=checkpoints/seria-v02.pt \
+    SERIA_V02_TOKENIZER=tokenizers/seria-bpe-4096.json \
+    python -m seria.v02.server
+
+The service binds to 127.0.0.1:6474 by default and exposes GET /health and authenticated POST /v1/chat/completions. Put it behind a TLS reverse proxy before remote access. The research adapter reuses the existing SQLite KnowledgeStore and KnowledgeEngine. Retrieved pages are untrusted context; returned source URLs are provenance, not proof of truth. Network search may be slow or unavailable and is controlled by SERIA_WEB_SEARCH.
+
+Example request body:
+
+    {"messages":[{"role":"user","content":"Explique les espaces de noms Linux."}],"web_search":true,"max_tokens":160}
+
+The API requires Authorization: Bearer YOUR_KEY. Do not expose the service publicly without TLS, rate limiting, firewall rules and a secret key.
