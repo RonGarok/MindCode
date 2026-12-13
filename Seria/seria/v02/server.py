@@ -48,7 +48,11 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,UnicodeDecodeError): self._send(400,{"ok":False,"error":"INVALID_JSON"}); return
         if not isinstance(payload,dict): self._send(400,{"ok":False,"error":"INVALID_REQUEST"}); return
         messages=payload.get("messages",[])
-        question=next((str(m.get("content","")) for m in reversed(messages) if isinstance(m,dict) and m.get("role")=="user"),"") if isinstance(messages,list) else str(payload.get("message","")))
+        question=str(payload.get("message",""))
+        if isinstance(messages,list):
+            for item in reversed(messages):
+                if isinstance(item,dict) and item.get("role")=="user":
+                    question=str(item.get("content","")); break
         if not question.strip(): self._send(400,{"ok":False,"error":"EMPTY_MESSAGE"}); return
         try:
             result=self.assistant.ask(question,web_search=payload.get("web_search"),max_new_tokens=min(512,max(1,int(payload.get("max_tokens",192)))))
