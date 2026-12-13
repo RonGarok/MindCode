@@ -34,7 +34,7 @@ class MemoryStore:
         return "\n".join(f"Utilisateur: {u}\nSeria: {a}" for u, a in rows)
 
     def save(self, user_id: int, user_text: str, assistant_text: str) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute(
                 "INSERT INTO turns(user_id,user_text,assistant_text) VALUES(?,?,?)",
                 (user_id, user_text[:4000], assistant_text[:4000])
