@@ -159,14 +159,11 @@ class Handler(BaseHTTPRequestHandler):
 
             if messages and isinstance(messages, list):
                 if memory_context:
-                    conversation.insert(0, ("SYSTEM", "Contexte mémoire (fourni explicitement) : " + memory_context))
-                system_text = "\n".join(content for role, content in conversation if role == "SYSTEM")
-                user_text = "\n".join(f"### {role}\n{content}" for role, content in conversation if role != "SYSTEM")
-                prompt_input = (system_text + "\n" if system_text else "") + user_text
+                    conversation.insert(0, ("SYSTEM", "Contexte mémoire fourni explicitement : " + memory_context))
+                prompt, agent = build_prompt(user_prompt, history=conversation)
             else:
                 prompt_input = (("Contexte mémoire : " + memory_context + "\n") if memory_context else "") + user_prompt
-
-            prompt, agent = build_prompt(prompt_input)
+                prompt, agent = build_prompt(prompt_input)
             ids = TOKENIZER.encode(prompt, add_bos=True)
             try:
                 requested_tokens = int(payload.get("max_tokens", CFG["max_output_tokens"]))
