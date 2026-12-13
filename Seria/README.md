@@ -49,6 +49,14 @@ Le script produit `checkpoints/seria.pt`. Le nombre de paramètres initial est v
 
 Voir [PROTOCOL.md](PROTOCOL.md). Routes principales : `GET /health`, `GET /v1/models`, `POST /v1/chat/completions`. Alias MindCode : `POST /api/v1/chat`.
 
+## Tests
+
+Depuis le dossier `Seria/` :
+
+```bash
+python -m unittest discover -s tests -v
+```
+
 ## Limites honnêtes de cette première version
 
 Ce prototype est un socle logiciel et un petit modèle entraînable, pas un concurrent immédiat des grands assistants. La qualité dépendra fortement des données, du matériel, de la durée d'entraînement et des évaluations. Les agents sont des composants d'orchestration qui préparent le contexte ; ils ne sont pas plusieurs modèles autonomes.
