@@ -22,14 +22,15 @@ function api_db():PDO {
  if(!is_dir(dirname($path)) && !mkdir(dirname($path),0750,true) && !is_dir(dirname($path))) throw new RuntimeException('Cannot create storage directory');
  $pdo=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
  $pdo->exec('PRAGMA foreign_keys=ON'); $pdo->exec('PRAGMA busy_timeout=5000');
- $pdo->exec('CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL COLLATE NOCASE UNIQUE,email TEXT NOT NULL COLLATE NOCASE UNIQUE,password_hash TEXT NOT NULL,preferred_model TEXT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+ $pdo->exec('CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL COLLATE NOCASE UNIQUE,email TEXT NOT NULL COLLATE NOCASE UNIQUE,password_hash TEXT NOT NULL,preferred_model TEXT NULL,memory_enabled INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+ $cols=$pdo->query('PRAGMA table_info(users)')->fetchAll();if(!in_array('memory_enabled',array_column($cols,'name'),true))$pdo->exec('ALTER TABLE users ADD COLUMN memory_enabled INTEGER NOT NULL DEFAULT 0');
  return $pdo;
 }
 function out(array $data,int $status=200):never{http_response_code($status);header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');echo json_encode($data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);exit;}
 function data_in():array{$raw=file_get_contents('php://input');$json=json_decode($raw?:'',true);return is_array($json)?$json:$_POST;}
 function need_method(string $m):void{if(strtoupper($_SERVER['REQUEST_METHOD']??'GET')!==$m){header('Allow: '.$m);out(['ok'=>false,'error'=>'METHOD_NOT_ALLOWED'],405);}}
 function need_csrf(array $d):void{$v=$_SERVER['HTTP_X_CSRF_TOKEN']??($d['csrf_token']??'');$known=$_SESSION['csrf']??'';if(!is_string($v)||$known===''||!hash_equals($known,$v))out(['ok'=>false,'error'=>'CSRF_INVALID','message'=>'La session a expiré. Recharge la page.'],419);}
-function api_user():?array{if(empty($_SESSION['uid']))return null;$q=api_db()->prepare('SELECT id,username,email,preferred_model,created_at FROM users WHERE id=?');$q->execute([(int)$_SESSION['uid']]);$u=$q->fetch();if(!$u)unset($_SESSION['uid']);return $u?:null;}
+function api_user():?array{if(empty($_SESSION['uid']))return null;$q=api_db()->prepare('SELECT id,username,email,preferred_model,memory_enabled,created_at FROM users WHERE id=?');$q->execute([(int)$_SESSION['uid']]);$u=$q->fetch();if(!$u)unset($_SESSION['uid']);return $u?:null;}
 function api_models():array{return mindcode_models();}
 function valid_name(string $s):bool{return (bool)preg_match('/^[A-Za-z0-9_-]{3,32}$/',$s);}
 $route=trim((string)($_GET['route']??''),'/');$method=strtoupper($_SERVER['REQUEST_METHOD']??'GET');
@@ -59,11 +60,11 @@ if($route==='auth/logout'){
 }
 if($route==='account/settings'){
  need_method('PATCH');$d=data_in();need_csrf($d);$u=api_user();if(!$u)out(['ok'=>false,'error'=>'UNAUTHENTICATED','message'=>'Connecte-toi pour modifier ton compte.'],401);
- $name=trim((string)($d['username']??''));$email=strtolower(trim((string)($d['email']??'')));$model=trim((string)($d['preferred_model']??''));
+ $name=trim((string)($d['username']??''));$email=strtolower(trim((string)($d['email']??'')));$model=trim((string)($d['preferred_model']??''));$memoryEnabled=isset($d['memory_enabled'])?(!empty($d['memory_enabled'])?1:0):(int)$u['memory_enabled'];
  if(!valid_name($name))out(['ok'=>false,'error'=>'INVALID_USERNAME','message'=>'Nom d’utilisateur invalide.'],422);
  if(!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>254)out(['ok'=>false,'error'=>'INVALID_EMAIL','message'=>'Adresse e-mail invalide.'],422);
  if($model!==''&&!in_array($model,array_column(api_models(),'id'),true))out(['ok'=>false,'error'=>'UNKNOWN_MODEL','message'=>'Ce modèle ne figure pas dans models.txt.'],422);
- try{$q=api_db()->prepare('UPDATE users SET username=?,email=?,preferred_model=? WHERE id=?');$q->execute([$name,$email,$model!==''?$model:null,$u['id']]);out(['ok'=>true,'message'=>'Paramètres enregistrés.']);}
+ try{$q=api_db()->prepare('UPDATE users SET username=?,email=?,preferred_model=?,memory_enabled=? WHERE id=?');$q->execute([$name,$email,$model!==''?$model:null,$memoryEnabled,$u['id']]);out(['ok'=>true,'message'=>'Paramètres enregistrés.']);}
  catch(PDOException $e){if(str_contains(strtolower($e->getMessage()),'unique'))out(['ok'=>false,'error'=>'ACCOUNT_EXISTS','message'=>'Ce nom ou cet e-mail est déjà utilisé.'],409);error_log($e->getMessage());out(['ok'=>false,'error'=>'SERVER_ERROR','message'=>'Impossible d’enregistrer les paramètres.'],500);}
 }
 if($route==='chat'){
@@ -74,7 +75,7 @@ if($route==='chat'){
  $apiKey=getenv('MINDCODE_MODEL_API_KEY') ?: '';
  if($apiKey==='')out(['ok'=>false,'error'=>'MODEL_NOT_CONFIGURED','message'=>'La clé API du moteur Seria n’est pas configurée sur le serveur MindCode.'],503);
  $currentUser=api_user();
- $payload=['model'=>$model!==''?$model:((($currentUser['preferred_model']??'seria')?:'seria')),'messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>256,'temperature'=>0.7,'memory'=>false,'user_id'=>(int)($currentUser['id']??0)];
+ $payload=['model'=>$model!==''?$model:((($currentUser['preferred_model']??'seria')?:'seria')),'messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>256,'temperature'=>0.7,'memory'=>(bool)($currentUser['memory_enabled']??false),'user_id'=>(int)($currentUser['id']??0)];
  $body=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
  $headers="Content-Type: application/json\r\nAccept: application/json\r\nAuthorization: Bearer ".$apiKey."\r\n";
  $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true]]);
