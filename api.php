@@ -71,7 +71,7 @@ if($route==='chat'){
  need_method('POST');$d=data_in();need_csrf($d);if(!api_user())out(['ok'=>false,'error'=>'UNAUTHENTICATED','message'=>'Connecte-toi pour utiliser le chat.'],401);
  $prompt=trim((string)($d['message']??''));$model=trim((string)($d['model']??''));if($prompt===''||strlen($prompt)>20000)out(['ok'=>false,'error'=>'INVALID_MESSAGE','message'=>'Le message doit contenir entre 1 et 20 000 caractères.'],422);
  if($model!==''&&!in_array($model,array_column(api_models(),'id'),true))out(['ok'=>false,'error'=>'UNKNOWN_MODEL','message'=>'Le modèle demandé n’est pas disponible.'],422);
- $apiUrl=trim((string)(getenv('MINDCODE_MODEL_API_URL') ?: ''));
+ $apiUrl=trim((string)(getenv('MINDCODE_MODEL_API_URL') ?: 'https://87.237.53.97:6473/v1/chat/completions'));
  $apiKey=getenv('MINDCODE_MODEL_API_KEY') ?: '';
  $urlParts=$apiUrl!==''?parse_url($apiUrl):false;
  $isLocalHost=is_array($urlParts)&&in_array(strtolower((string)($urlParts['host']??'')),['localhost','127.0.0.1','::1'],true);
@@ -80,14 +80,17 @@ if($route==='chat'){
  $payload=['model'=>$model!==''?$model:((($currentUser['preferred_model']??'seria')?:'seria')),'messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>256,'temperature'=>0.7,'memory'=>(bool)($currentUser['memory_enabled']??false),'user_id'=>(int)($currentUser['id']??0)];
  $body=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
  $headers="Content-Type: application/json\r\nAccept: application/json\r\nAuthorization: Bearer ".$apiKey."\r\n";
+ $caInfo=trim((string)(getenv('MINDCODE_MODEL_CAINFO') ?: ''));
  $raw=false;$status=0;
  if(function_exists('curl_init')){
   $ch=curl_init($apiUrl);
   curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Bearer '.$apiKey],CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>120,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2]);
+  if($caInfo!=='')curl_setopt($ch,CURLOPT_CAINFO,$caInfo);
   $responseBody=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);
   if(is_string($responseBody))$raw=$responseBody;
  }else{
-  $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true,'follow_location'=>0]]);
+  $sslOptions=['verify_peer'=>true,'verify_peer_name'=>true];if($caInfo!=='')$sslOptions['cafile']=$caInfo;
+  $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true,'follow_location'=>0],'ssl'=>$sslOptions]);
   $responseBody=@file_get_contents($apiUrl,false,$ctx);
   foreach(($http_response_header??[]) as $h){if(preg_match('/^HTTP\\/\\S+\\s+(\\d{3})/',$h,$m))$status=(int)$m[1];}
   if(is_string($responseBody))$raw=$responseBody;
