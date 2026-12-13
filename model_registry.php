@@ -12,12 +12,28 @@ function mindcode_models(): array {
         $raw = file_get_contents($cache);
     }
     if (!is_string($raw)) {
-        $context = stream_context_create(['http' => [
-            'timeout' => 3,
-            'ignore_errors' => false,
-            'header' => "User-Agent: MindCode-Web\r\nAccept: text/plain\r\n"
-        ]]);
-        $remote = @file_get_contents('https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt', false, $context);
+        $remote = false;
+        if (function_exists('curl_init')) {
+            $ch = curl_init('https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt');
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 2,
+                CURLOPT_TIMEOUT => 3,
+                CURLOPT_USERAGENT => 'MindCode-Web',
+                CURLOPT_HTTPHEADER => ['Accept: text/plain']
+            ]);
+            $body = curl_exec($ch);
+            $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if (is_string($body) && $status === 200) $remote = $body;
+        } else {
+            $context = stream_context_create(['http' => [
+                'timeout' => 3,
+                'header' => "User-Agent: MindCode-Web\r\nAccept: text/plain\r\n"
+            ]]);
+            $body = @file_get_contents('https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt', false, $context);
+            if (is_string($body)) $remote = $body;
+        }
         if (is_string($remote)) {
             $raw = $remote;
             @file_put_contents($cache, $raw, LOCK_EX);
