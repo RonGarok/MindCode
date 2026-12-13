@@ -125,7 +125,7 @@ class Handler(BaseHTTPRequestHandler):
             memory_context = ''
             if memory_requested and MEMORY is not None and isinstance(user_id, int) and user_id > 0:
                 memory_context = MEMORY.recent_context(user_id)
-            full_prompt = (('### MEMORY (opt-in)\\n' + memory_context + '\\n') if memory_context else '') + user_prompt
+            full_prompt = (('### MEMORY (opt-in)\n' + memory_context + '\n') if memory_context else '') + user_prompt
             prompt, agent = build_prompt(full_prompt, max_skills=CFG['max_skills_loaded'], max_context_chars=12000)
             ids = TOKENIZER.encode(prompt, add_bos=True)
             try:
