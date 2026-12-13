@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 ini_set('display_errors','0'); ini_set('log_errors','1');
+set_exception_handler(static function (Throwable $e): void {
+    error_log('MindCode API: '.$e);
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+    }
+    echo json_encode(['ok'=>false,'error'=>'SERVER_ERROR','message'=>'Une erreur interne est survenue. Consulte les journaux PHP.'], JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+});
 ini_set('session.use_only_cookies','1'); ini_set('session.use_strict_mode','1');
 $https=isset($_SERVER['HTTPS']) && $_SERVER['HTTPS']!=='off' && $_SERVER['HTTPS']!=='';
 session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>$https,'httponly'=>true,'samesite'=>'Lax']);
