@@ -1,5 +1,24 @@
 from dataclasses import dataclass
+from pathlib import Path
 import os
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def load_dotenv() -> None:
+    """Load a local .env without overriding real process environment variables."""
+    env_file = ROOT / ".env"
+    if not env_file.is_file():
+        return
+    for raw in env_file.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key and key.replace("_", "").isalnum():
+            os.environ.setdefault(key, value)
+
+load_dotenv()
 
 @dataclass(frozen=True)
 class ModelConfig:
@@ -19,5 +38,9 @@ def from_env() -> dict:
         "model_id": os.getenv("SERIA_MODEL_ID", "seria"),
         "checkpoint": os.getenv("SERIA_CHECKPOINT", "checkpoints/seria.pt"),
         "max_body": int(os.getenv("SERIA_MAX_BODY_BYTES", "65536")),
+        "max_context_tokens": int(os.getenv("SERIA_MAX_CONTEXT_TOKENS", "512")),
+        "max_output_tokens": int(os.getenv("SERIA_MAX_OUTPUT_TOKENS", "256")),
+        "max_skills_loaded": int(os.getenv("SERIA_MAX_SKILLS_LOADED", "4")),
         "allow_memory": os.getenv("SERIA_ALLOW_MEMORY", "0") == "1",
+        "memory_db": os.getenv("SERIA_MEMORY_DB", "storage/memory.sqlite"),
     }
