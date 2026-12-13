@@ -41,3 +41,15 @@ Les formulaires et le JavaScript appellent directement `api.php?route=...` pour 
 
 ## Sécurité et limites connues
 Mots de passe traités par `password_hash()` / `password_verify()`, PDO préparé, validation serveur, jetons CSRF, session régénérée après connexion et cookie HttpOnly/SameSite. Avant toute ouverture publique, ajouter vérification d'e-mail, récupération de mot de passe, limitation de débit, journalisation, tests de sécurité et stockage DB hors webroot.
+
+
+## Connexion à Seria
+
+Sur l'hôte PHP, définir les variables d'environnement serveur (ne pas les mettre dans Git) :
+
+```text
+MINDCODE_MODEL_API_URL=https://TON-DOMAINE-HTTPS/v1/chat/completions
+MINDCODE_MODEL_API_KEY=LA_MEME_CLE_QUE_SERIA_API_KEY
+```
+
+Le défaut de développement est `http://87.237.53.97:6473/v1/chat/completions`, mais ne transporte pas une clé secrète sur Internet en clair. En production, utiliser un reverse proxy HTTPS ou un réseau privé/VPN et limiter le port 6473 à l'hôte PHP. Le site ne peut pas démarrer le service Seria à distance : Seria doit être installé, configuré et démarré sur le serveur qui héberge le modèle.
