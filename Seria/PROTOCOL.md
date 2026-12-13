@@ -30,7 +30,7 @@ La clé doit être partagée entre le service Seria et la variable d'environneme
 }
 ```
 
-Le serveur PHP peut envoyer en plus `prompt` et `message`. Les champs `model` et `messages` sont validés côté Seria. `memory` est ignoré sauf si la mémoire est explicitement activée côté serveur.
+Le serveur PHP transmet également un `user_id` numérique interne et `memory: false` par défaut. La mémoire n'est utilisée que si `SERIA_ALLOW_MEMORY=1`, si la requête porte explicitement `memory: true` et si un `user_id` valide est fourni. Les données sont cloisonnées par identifiant et limitées aux 20 derniers échanges. Le serveur PHP peut envoyer en plus `prompt` et `message`.
 
 ## Réponse réussie
 
@@ -53,7 +53,6 @@ Toutes les erreurs sont JSON : `{ "ok": false, "error": "CODE", "message": "..."
 - 401 `UNAUTHORIZED`
 - 404 `NOT_FOUND` / `UNKNOWN_MODEL`
 - 413 `REQUEST_TOO_LARGE`
-- 429 `RATE_LIMITED`
 - 503 `MODEL_NOT_TRAINED` / `MODEL_UNAVAILABLE`
 - 500 `INTERNAL_ERROR`
 
