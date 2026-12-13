@@ -7,13 +7,23 @@ declare(strict_types=1);
  * En production Apache utilise .htaccess ; ce fichier n'est pas nécessaire.
  */
 $uriPath = rawurldecode((string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'));
-$realFile = realpath(__DIR__ . $uriPath);
 
-// Laisser PHP servir directement les vrais fichiers statiques (CSS, JS, images...).
-if ($realFile !== false
-    && str_starts_with($realFile, __DIR__ . DIRECTORY_SEPARATOR)
-    && is_file($realFile)) {
-    return false;
+// Ne jamais exposer la base SQLite, même avec le serveur PHP intégré.
+if ($uriPath === '/storage' || str_starts_with($uriPath, '/storage/')) {
+    http_response_code(404);
+    exit('Not found');
+}
+
+// Laisser PHP servir directement les fichiers statiques du dossier assets.
+if (str_starts_with($uriPath, '/assets/')) {
+    $realFile = realpath(__DIR__ . $uriPath);
+    if ($realFile !== false
+        && str_starts_with($realFile, __DIR__ . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR)
+        && is_file($realFile)) {
+        return false;
+    }
+    http_response_code(404);
+    exit('Not found');
 }
 
 // Reproduire la règle Apache pour l'API.
