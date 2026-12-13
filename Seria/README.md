@@ -2,6 +2,10 @@
 
 Seria est un petit Transformer causal expérimental, entraînable depuis zéro et servi par une API JSON. Il fonctionne sur CPU et CUDA. Le modèle ne télécharge pas de données d'entraînement et n'invente pas de corpus.
 
+## Seria v0.2 (experimental)
+
+The BPE-based research model, two-stage training pipeline and separate research-assisted API are documented in [V02_DESIGN.md](V02_DESIGN.md). The v0.2 runtime is isolated from the stable v0.1 byte-tokenizer server; do not interchange their checkpoints. Copy `.env.v02.example` as a starting point for the v0.2 service configuration.
+
 ## Installation
 
 Python 3.10+ recommandé. Installer la version PyTorch adaptée à la machine :

@@ -1,0 +1,33 @@
+name: Seria v0.2 tests
+on:
+  push:
+    branches: [seria-v0.2]
+    paths:
+      - 'Seria/seria/v02/**'
+      - 'Seria/tests/v02_checks.py'
+      - 'Seria/requirements.txt'
+      - '.github/workflows/seria-v02.yml'
+  pull_request:
+    paths:
+      - 'Seria/seria/v02/**'
+      - 'Seria/tests/v02_checks.py'
+      - 'Seria/requirements.txt'
+      - '.github/workflows/seria-v02.yml'
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Seria
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Seria/requirements.txt
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.2'
+      - run: python -m pip install 'tokenizers>=0.20.0'
+      - run: python -m compileall -q seria tests
+      - run: python -m unittest discover -s tests -p 'v02_checks.py' -v
