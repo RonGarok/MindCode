@@ -238,7 +238,7 @@ class KnowledgeStore:
 class WebResearcher:
     """DuckDuckGo HTML search + bounded, SSRF-resistant page retrieval."""
 
-    def __init__(self, timeout: int = 7):
+    def __init__(self, timeout: int = 5):
         self.timeout = max(3, min(int(timeout), 12))
         self.opener = build_opener(SafeRedirectHandler())
 
@@ -344,7 +344,7 @@ class KnowledgeEngine:
     def research_and_learn(self, query: str) -> dict:
         found = self.researcher.search(query, limit=4)
         fetched = []
-        for result in found[:4]:
+        for result in found[:3]:
             page = self.researcher.fetch(result["url"])
             if page:
                 page["relevance"] = self._relevance(query, page)
