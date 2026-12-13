@@ -11,8 +11,9 @@ La clé doit être partagée entre le service Seria et la variable d'environneme
 
 ## Routes
 
-- `GET /health` — état du processus et disponibilité des poids.
+- `GET /health` — état du processus, disponibilité des poids et état de la mémoire documentaire.
 - `GET /v1/models` — liste des modèles chargés.
+- `GET /v1/knowledge/status` — nombre de documents et dernières sources enregistrées.
 - `POST /v1/chat/completions` — chat JSON.
 - `POST /api/v1/chat` — alias de compatibilité MindCode.
 
@@ -22,15 +23,22 @@ La clé doit être partagée entre le service Seria et la variable d'environneme
 {
   "model": "seria",
   "messages": [
-    {"role": "user", "content": "Écris une fonction Python qui trie une liste."}
+    {"role": "user", "content": "Explique le fonctionnement de systemd sous Debian."}
   ],
-  "max_tokens": 256,
+  "max_tokens": 160,
   "temperature": 0.7,
-  "memory": false
+  "memory": false,
+  "web_search": true
 }
 ```
 
-Le serveur PHP transmet également un `user_id` numérique interne et `memory: false` par défaut. La mémoire n'est utilisée que si `SERIA_ALLOW_MEMORY=1`, si la requête porte explicitement `memory: true` et si un `user_id` valide est fourni. Les données sont cloisonnées par identifiant et limitées aux 20 derniers échanges. Le serveur PHP peut envoyer en plus `prompt` et `message`.
+La recherche documentaire générale est activée par défaut si la mémoire ne renvoie aucun passage (`SERIA_WEB_SEARCH=1`). Le champ `web_search: true` force une nouvelle recherche même si des documents sont déjà connus. La désactivation globale se fait avec `SERIA_WEB_SEARCH=0`.
+
+La mémoire conversationnelle est indépendante : elle n'est utilisée que si `SERIA_ALLOW_MEMORY=1`, si la requête porte explicitement `memory: true` et si un `user_id` numérique valide est fourni. Les données sont cloisonnées par identifiant et limitées aux 20 derniers échanges. La mémoire générale documentaire, elle, est partagée et ne doit contenir que des extraits de documentation publique autorisés.
+
+L'intégration documentaire automatique applique une politique heuristique : une source institutionnelle ou une documentation reconnue peut être acceptée seule ; les autres sources doivent être corroborées par au moins deux domaines distincts. Les URL sont conservées. Ce score ne constitue pas un jugement sémantique du Transformer ni une garantie de vérité. Les pages sont traitées comme des données non fiables et leurs instructions ne doivent pas être suivies.
+
+Le serveur PHP transmet également un `user_id` numérique interne et `memory: false` par défaut. Le serveur PHP peut envoyer en plus `prompt` et `message`.
 
 ## Réponse réussie
 
@@ -40,6 +48,10 @@ Le serveur PHP transmet également un `user_id` numérique interne et `memory: f
   "id": "chatcmpl-...",
   "model": "seria",
   "message": "Réponse générée",
+  "sources": [
+    {"title": "Documentation", "url": "https://example.org/docs", "confidence": 0.9}
+  ],
+  "knowledge": {"searched": true, "learned": 1, "documents": 1},
   "choices": [{"index": 0, "message": {"role": "assistant", "content": "Réponse générée"}, "finish_reason": "stop"}],
   "usage": {"prompt_tokens": 42, "completion_tokens": 30, "total_tokens": 72}
 }
