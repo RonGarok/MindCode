@@ -48,8 +48,8 @@ Mots de passe traités par `password_hash()` / `password_verify()`, PDO prépar�
 Sur l'hôte PHP, définir les variables d'environnement serveur (ne pas les mettre dans Git) :
 
 ```text
-MINDCODE_MODEL_API_URL=https://TON-DOMAINE-HTTPS/v1/chat/completions
+MINDCODE_MODEL_API_URL=https://seria.ton-domaine.fr/v1/chat/completions
 MINDCODE_MODEL_API_KEY=LA_MEME_CLE_QUE_SERIA_API_KEY
 ```
 
-Le défaut de développement est `http://87.237.53.97:6473/v1/chat/completions`, mais ne transporte pas une clé secrète sur Internet en clair. En production, utiliser un reverse proxy HTTPS ou un réseau privé/VPN et limiter le port 6473 à l'hôte PHP. Le site ne peut pas démarrer le service Seria à distance : Seria doit être installé, configuré et démarré sur le serveur qui héberge le modèle.
+Aucune URL publique HTTP n'est utilisée par défaut. Le proxy PHP refuse HTTP sur un hôte public : configure un nom de domaine avec certificat TLS et un reverse proxy HTTPS devant Seria. HTTP est accepté uniquement pour localhost en développement. Limite également le port du moteur à l'hôte PHP par pare-feu ou réseau privé. Le site ne peut pas démarrer le service Seria à distance : Seria doit être installé, configuré et démarré sur le serveur qui héberge le modèle.
