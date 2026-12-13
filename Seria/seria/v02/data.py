@@ -23,8 +23,8 @@ def load_instruction_jsonl(path,tokenizer: SeriaBPETokenizer):
                     if isinstance(msg,dict):
                         role=str(msg.get("role","user")).upper()
                         if role in {"SYSTEM","USER","ASSISTANT","DEVELOPER"}:
-                            parts.append(f"### {role}\\n{str(msg.get('content',''))}\\n")
-                prompt="".join(parts)+"### ASSISTANT\\n"; completion=str(messages[-1].get("content",""))
+                            parts.append(f"### {role}\n{str(msg.get('content',''))}\n")
+                prompt="".join(parts)+"### ASSISTANT\n"; completion=str(messages[-1].get("content",""))
             else: raise ValueError(f"Line {line_no}: expected prompt/completion or messages")
             if completion.strip():
                 p=tokenizer.encode(prompt,add_bos=True); c=tokenizer.encode(completion,add_eos=True)
