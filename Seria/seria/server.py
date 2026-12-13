@@ -3,6 +3,7 @@ import json
 import math
 import os
 import secrets
+import ssl
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -168,8 +169,19 @@ def main():
     if not CFG["api_key"]:
         raise SystemExit("SERIA_API_KEY is required; set it in the environment.")
     load_model()
+    cert_file, key_file = CFG["tls_cert"], CFG["tls_key"]
+    if bool(cert_file) != bool(key_file):
+        raise SystemExit("Set both SERIA_TLS_CERT and SERIA_TLS_KEY, or neither.")
+    is_loopback = CFG["host"] in ("127.0.0.1", "localhost", "::1")
+    if not is_loopback and not cert_file:
+        raise SystemExit("Refusing to expose Seria over public plaintext HTTP. Configure TLS or keep SERIA_HOST on loopback behind a private HTTPS proxy.")
     server = ThreadingHTTPServer((CFG["host"], CFG["port"]), Handler)
-    print(f"Seria listening on {CFG['host']}:{CFG['port']} ({DEVICE}); trained={MODEL is not None}")
+    if cert_file:
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_2
+        tls.load_cert_chain(certfile=cert_file, keyfile=key_file)
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+    print("Seria listening on {}:{} ({}); tls={}; trained={}".format(CFG["host"], CFG["port"], DEVICE, bool(cert_file), MODEL is not None))
     server.serve_forever()
 
 if __name__ == "__main__":
