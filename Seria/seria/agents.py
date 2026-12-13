@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from .skills import load_skills
 
 
 @dataclass
@@ -21,18 +20,28 @@ def route_agent(prompt: str) -> AgentPlan:
     return AgentPlan("general", "Réponds directement, clairement et sans inventer de faits.")
 
 
-def build_prompt(user_prompt: str, max_skills: int = 0, max_context_chars: int = 12000) -> tuple[str, str]:
-    """Keep inference prompt compact and structurally aligned with chat training data.
-
-    Skills remain available to the orchestrator, but injecting long Markdown files into
-    a tiny byte-level context pushed the actual user request/system prefix out of view.
-    """
+def build_prompt(user_prompt: str, max_skills: int = 0, max_context_chars: int = 12000,
+                 history: list[tuple[str, str]] | None = None) -> tuple[str, str]:
+    """Build a compact role-marked prompt compatible with Seria chat fine-tuning."""
     plan = route_agent(user_prompt)
     system = (
         "Tu es Seria, le modèle de langage de MindCode. "
-        "Réponds en français sauf demande contraire. Sois précis et concis. "
-        "Si tu ne sais pas, dis-le. N'affirme pas avoir exécuté du code sans l'avoir fait.\n"
-        f"Consigne de tâche : {plan.instruction}"
+        "Réponds en français sauf demande contraire. Sois précis. "
+        "Si tu ne sais pas, dis-le. N'affirme pas avoir exécuté du code sans l'avoir fait. "
+        f"Consigne : {plan.instruction}"
     )
-    prompt = f"### SYSTEM\n{system}\n### USER\n{user_prompt.strip()}\n### ASSISTANT\n"
-    return prompt, plan.agent
+    parts = [f"### SYSTEM\n{system}\n"]
+    if history:
+        for role, content in history[-8:]:
+            role = role.upper()
+            if role in ("SYSTEM", "USER", "ASSISTANT", "DEVELOPER") and content.strip():
+                if role == "SYSTEM":
+                    parts.append(f"### SYSTEM\n{content.strip()}\n")
+                else:
+                    parts.append(f"### {role}\n{content.strip()}\n")
+    else:
+        parts.append(f"### USER\n{user_prompt.strip()}\n")
+    if not any(part.startswith("### USER\n") for part in parts):
+        parts.append(f"### USER\n{user_prompt.strip()}\n")
+    parts.append("### ASSISTANT\n")
+    return "".join(parts), plan.agent
