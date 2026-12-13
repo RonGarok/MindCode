@@ -26,7 +26,9 @@ TRUSTED_HOSTS = (
     "docs.python.org", "docs.rs", "developer.mozilla.org", "debian.org",
     "freedesktop.org", "kernel.org", "learn.microsoft.com",
     "developer.apple.com", "w3.org", "ietf.org", "sqlite.org",
-    "docs.docker.com", "go.dev", "rust-lang.org",
+    "docs.docker.com", "docs.github.com", "go.dev", "rust-lang.org",
+    "nodejs.org", "php.net", "postgresql.org", "service-public.fr",
+    "legifrance.gouv.fr", "data.gouv.fr", "cnil.fr",
 )
 
 
@@ -119,7 +121,7 @@ def _host(url: str) -> str:
 
 def source_score(url: str) -> float:
     host = _host(url)
-    if host.endswith(".gov") or host.endswith(".edu"):
+    if host.endswith(".gov") or host.endswith(".gouv.fr") or host.endswith(".edu"):
         return 0.96
     if any(host == item or host.endswith("." + item) for item in TRUSTED_HOSTS):
         return 0.90
