@@ -1,62 +1,74 @@
 # Seria
 
-Seria est le premier moteur de langage de MindCode. Cette version fournit une architecture de recherche entraînable depuis zéro, un tokenizer byte-level, un petit Transformer causal, un orchestrateur à Skills et un serveur HTTP JSON.
+Seria est un petit Transformer causal expérimental, entraînable depuis zéro et servi par une API JSON. Il fonctionne sur CPU et CUDA. Le modèle ne télécharge pas de données et n'invente pas de corpus.
 
-> État initial : le code est présent, mais aucun poids entraîné n'est livré. Le serveur répond `503 MODEL_NOT_TRAINED` tant que `checkpoints/seria.pt` n'existe pas. Un modèle aléatoire n'est jamais présenté comme une IA fonctionnelle.
+## Installation
 
-## Démarrage
-
-Python 3.10+ recommandé. Installer PyTorch adapté à la machine, puis :
+Python 3.10+ recommandé. Installer la version PyTorch adaptée à la machine :
 
 ```bash
 python -m venv .venv
-# Linux
 source .venv/bin/activate
-# Windows PowerShell
-# .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Définir au minimum `SERIA_API_KEY` avec une clé longue et aléatoire, puis lancer :
+Définir `SERIA_API_KEY` avec une clé aléatoire longue. Pour un serveur public, configurer TLS dans `.env`.
 
-```bash
-python -m seria.server
+## Préparer des données conversationnelles
+
+Le format recommandé est JSONL : une conversation par ligne. Le champ `messages` doit se terminer par un message assistant.
+
+```json
+{"messages":[{"role":"system","content":"Tu es un assistant technique précis."},{"role":"user","content":"Que fait len() en Python ?"},{"role":"assistant","content":"len() renvoie le nombre d'éléments d'un objet."}]}
+{"prompt":"### SYSTEM\\nTu es un assistant Python.\\n### USER\\nComment créer une liste ?\\n### ASSISTANT\\n","completion":"On utilise des crochets : ma_liste = [1, 2, 3]."}
 ```
 
-Pour servir directement l'API sur `87.237.53.97:6473`, configure `SERIA_HOST=0.0.0.0`, `SERIA_PORT=6473`, `SERIA_TLS_CERT` et `SERIA_TLS_KEY`. Le serveur refuse de démarrer sur une interface publique sans TLS. Le certificat doit contenir l'adresse IP `87.237.53.97` dans son Subject Alternative Name (SAN). Si le certificat est auto-signé, installe sa partie publique sur l'hébergement PHP et définis `MINDCODE_MODEL_CAINFO`. Le port 6473 doit rester filtré par pare-feu pour n'autoriser que l'hôte PHP lorsque possible.
+On peut aussi fournir `{"prompt":"...", "completion":"..."}`. Les réponses assistant sont optimisées pendant l'entraînement ; le texte du prompt sert de contexte et n'est pas compté dans la loss.
 
-## Entraînement initial
+L'ancien format texte brut reste accepté pour compatibilité, mais il entraîne uniquement une continuation de texte. Il n'apprend pas à répondre à des questions et affiche un avertissement.
 
-Placer des corpus dont l'utilisation est autorisée dans `data/train.txt`, puis :
+Utiliser uniquement des données que l'on a le droit d'utiliser. La qualité, la diversité et le volume du corpus déterminent largement le résultat. Un corpus de quelques dizaines de kilo-octets ne permet pas de produire un assistant généraliste fiable.
 
-```bash
-python -m seria.train --input data/train.txt --steps 2000
-```
-
-Le script produit `checkpoints/seria.pt`. Le nombre de paramètres initial est volontairement modeste et configurable dans `seria/config.py`. Le corpus doit être de qualité : le script ne télécharge pas de données et n'invente pas de corpus.
-
-## Architecture
-
-- tokenizer : encodage UTF-8 byte-level, vocabulaire fixe de 258 tokens ;
-- modèle : Transformer causal decoder-only avec embeddings positionnels ;
-- agents : sélection d'une stratégie (code, debug, documentation, Skills ou généraliste) ;
-- Skills : fondamentaux chargés par défaut, puis Skills pertinents selon le prompt ;
-- limites : contexte, sortie et nombre de Skills bornés par configuration ;
-- mémoire : désactivée par défaut ; aucune conversation n'est persistée par défaut. Pour l'activer, définir `SERIA_ALLOW_MEMORY=1` ET envoyer explicitement `memory: true` avec un `user_id` numérique. Chaque compte est isolé et l'historique est limité aux 20 derniers échanges.
-
-## Routes HTTP
-
-Voir [PROTOCOL.md](PROTOCOL.md). Routes principales : `GET /health`, `GET /v1/models`, `POST /v1/chat/completions`. Alias MindCode : `POST /api/v1/chat`.
-
-## Tests
+## Entraînement CPU
 
 Depuis le dossier `Seria/` :
 
 ```bash
-python -m unittest discover -s tests -v
+# Réglage prudent pour un petit VPS CPU
+SERIA_CPU_THREADS=2 python -m seria.train \
+  --input data/train.jsonl \
+  --steps 3000 --batch-size 4 --seq-len 256 \
+  --eval-interval 200 --cpu-threads 2
 ```
 
-## Limites honnêtes de cette première version
+Les valeurs sont des points de départ, pas une garantie de qualité ou de durée. Pour un corpus très petit, augmenter les steps peut provoquer du surapprentissage. Surveillez `train_loss` et `val_loss` : si la loss d'entraînement baisse alors que la validation stagne ou monte, le modèle mémorise plutôt qu'il ne généralise.
 
-Ce prototype est un socle logiciel et un petit modèle entraînable, pas un concurrent immédiat des grands assistants. La qualité dépendra fortement des données, du matériel, de la durée d'entraînement et des évaluations. Les agents sont des composants d'orchestration qui préparent le contexte ; ils ne sont pas plusieurs modèles autonomes.
+Le script :
+- sépare les exemples en entraînement et validation ;
+- masque la loss sur les tokens du prompt et apprend sur les réponses ;
+- utilise AdamW, clipping des gradients et décroissance cosinus du learning rate ;
+- sauvegarde atomiquement le meilleur checkpoint de validation ;
+- fixe les graines aléatoires pour rendre les essais plus reproductibles.
+
+Le checkpoint contient la configuration, les poids et des métadonnées d'entraînement. Il est incompatible avec un ancien checkpoint uniquement si l'architecture change ; les poids actuels restent de même architecture, mais doivent être réentraînés pour apprendre le nouveau format.
+
+## Optimisations CPU
+
+- PyTorch SDPA pour l'attention causale, avec sélection du noyau disponible.
+- Nombre de threads configurable via `SERIA_CPU_THREADS` ou `--cpu-threads`.
+- Un seul thread inter-op pour limiter la surcharge sur les petits modèles.
+- Verrou de génération : évite que plusieurs requêtes saturent simultanément le CPU et la RAM.
+- Décodage glouton à température minimale ; échantillonnage sinon.
+
+Le décodage recalcule encore le contexte à chaque token : il n'y a pas de cache KV. C'est volontairement simple et robuste, mais la génération longue reste coûteuse sur CPU.
+
+## API
+
+Routes : `GET /health`, `GET /v1/models`, `POST /v1/chat/completions`, alias `POST /api/v1/chat`. Voir [PROTOCOL.md](PROTOCOL.md).
+
+`/health` indique l'appareil, la taille du contexte en octets et l'état de chargement du checkpoint. `ready=true` signifie uniquement que les poids ont été chargés, pas que le modèle est performant.
+
+## Limites
+
+Seria reste un prototype de recherche. Le tokenizer est byte-level : le français accentué consomme plusieurs tokens par caractère, et le contexte mesuré en tokens correspond à des octets, pas à des mots. Un contexte de 256 tokens est donc très court. L'architecture ne dispose pas encore de cache KV, de tokenizer subword, ni d'évaluation de qualité sémantique automatisée. Les agents classent les requêtes ; ce ne sont pas des modèles autonomes.
