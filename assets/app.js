@@ -1,1 +1,150 @@
-(()=>{const token=document.querySelector('meta[name="csrf-token"]')?.content||'';const note=(el,msg,bad=false)=>{if(!el)return;el.textContent=msg;el.classList.toggle('is-error',bad);el.classList.toggle('is-success',!bad)};document.querySelectorAll('form[data-api-form]').forEach(form=>form.addEventListener('submit',async ev=>{ev.preventDefault();const btn=form.querySelector('button[type=submit]'),msg=form.querySelector('.form-message');if(btn)btn.disabled=true;note(msg,'En cours…');try{const r=await fetch(form.action,{method:form.dataset.method||form.method||'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':token,'Accept':'application/json'},credentials:'same-origin',body:JSON.stringify(Object.fromEntries(new FormData(form).entries()))});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'Une erreur est survenue.');note(msg,d.message||'Enregistré.');const dest=form.dataset.redirect||d.redirect;if(dest)location.assign(dest)}catch(e){note(msg,e.message||'Erreur réseau.',true)}finally{if(btn)btn.disabled=false}}));const select=document.getElementById('model-select');if(select)select.addEventListener('change',async()=>{const status=document.getElementById('chat-status');try{const me=await(await fetch('/api/v1/auth/me',{credentials:'same-origin'})).json();if(!me.ok)throw Error('Session expirée.');const r=await fetch('/api/v1/account/settings',{method:'PATCH',headers:{'Content-Type':'application/json','X-CSRF-Token':token},credentials:'same-origin',body:JSON.stringify({username:me.user.username,email:me.user.email,preferred_model:select.value})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'Échec.');if(status)status.textContent='Modèle par défaut mis à jour.'}catch(e){if(status)status.textContent=e.message}});const chat=document.getElementById('chat-form');if(chat){const input=document.getElementById('prompt'),messages=document.getElementById('messages'),welcome=document.getElementById('welcome'),status=document.getElementById('chat-status');input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,180)+'px'});chat.addEventListener('submit',async ev=>{ev.preventDefault();const message=input.value.trim();if(!message)return;welcome?.classList.add('is-hidden');const userMsg=document.createElement('div');userMsg.className='message user-message';const p=document.createElement('p');p.textContent=message;userMsg.appendChild(p);messages.appendChild(userMsg);input.value='';input.style.height='auto';status.textContent='Connexion au moteur…';try{const r=await fetch('/api/v1/chat',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':token},credentials:'same-origin',body:JSON.stringify({message,model:select?.value||''})});const d=await r.json();const answer=document.createElement('div');answer.className='message assistant-message';const a=document.createElement('p');a.textContent=d.message||'Le moteur n’a pas répondu.';answer.appendChild(a);messages.appendChild(answer);status.textContent=d.error==='MODEL_NOT_CONNECTED'?'Le moteur sera connecté depuis la branche model.':(d.message||'Erreur.')}catch{status.textContent='Impossible de contacter MindCode.'}messages.scrollTop=messages.scrollHeight})}})();
+(()=> {
+  const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const note = (el, message, bad = false) => {
+    if (!el) return;
+    el.textContent = message;
+    el.classList.toggle('is-error', bad);
+    el.classList.toggle('is-success', !bad);
+  };
+
+  // Never assume that the server returned JSON: PHP/Apache errors are often HTML.
+  async function readJson(response) {
+    const body = await response.text();
+    try {
+      return JSON.parse(body);
+    } catch {
+      const type = response.headers.get('content-type') || 'inconnu';
+      throw new Error(
+        `Réponse serveur invalide (HTTP ${response.status}, ${type}). Le serveur a renvoyé du HTML au lieu du JSON. Vérifie le routage PHP (router.php ou mod_rewrite).`
+      );
+    }
+  }
+
+  document.querySelectorAll('form[data-api-form]').forEach(form => {
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = form.querySelector('button[type="submit"]');
+      const message = form.querySelector('.form-message');
+      if (button) button.disabled = true;
+      note(message, 'En cours…');
+
+      try {
+        const response = await fetch(form.action, {
+          method: (form.dataset.method || form.method || 'POST').toUpperCase(),
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': token,
+            'Accept': 'application/json'
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify(Object.fromEntries(new FormData(form).entries()))
+        });
+        const data = await readJson(response);
+        if (!response.ok || !data.ok) {
+          throw new Error(data.message || `Erreur serveur (HTTP ${response.status}).`);
+        }
+        note(message, data.message || 'Enregistré.');
+        const destination = form.dataset.redirect || data.redirect;
+        if (destination) window.location.assign(destination);
+      } catch (error) {
+        note(message, error.message || 'Impossible de contacter le serveur.', true);
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+  });
+
+  const select = document.getElementById('model-select');
+  if (select) {
+    select.addEventListener('change', async () => {
+      const status = document.getElementById('chat-status');
+      try {
+        const meResponse = await fetch('/api/v1/auth/me', {
+          headers: { 'Accept': 'application/json' },
+          credentials: 'same-origin'
+        });
+        const me = await readJson(meResponse);
+        if (!meResponse.ok || !me.ok) throw new Error(me.message || 'Session expirée.');
+
+        const response = await fetch('/api/v1/account/settings', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': token,
+            'Accept': 'application/json'
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            username: me.user.username,
+            email: me.user.email,
+            preferred_model: select.value
+          })
+        });
+        const data = await readJson(response);
+        if (!response.ok || !data.ok) throw new Error(data.message || 'Échec de l’enregistrement.');
+        if (status) status.textContent = 'Modèle par défaut mis à jour.';
+      } catch (error) {
+        if (status) status.textContent = error.message || 'Erreur réseau.';
+      }
+    });
+  }
+
+  const chat = document.getElementById('chat-form');
+  if (chat) {
+    const input = document.getElementById('prompt');
+    const messages = document.getElementById('messages');
+    const welcome = document.getElementById('welcome');
+    const status = document.getElementById('chat-status');
+
+    input.addEventListener('input', () => {
+      input.style.height = 'auto';
+      input.style.height = Math.min(input.scrollHeight, 180) + 'px';
+    });
+
+    chat.addEventListener('submit', async event => {
+      event.preventDefault();
+      const message = input.value.trim();
+      if (!message) return;
+
+      welcome?.classList.add('is-hidden');
+      const userMessage = document.createElement('div');
+      userMessage.className = 'message user-message';
+      const userText = document.createElement('p');
+      userText.textContent = message;
+      userMessage.appendChild(userText);
+      messages.appendChild(userMessage);
+
+      input.value = '';
+      input.style.height = 'auto';
+      status.textContent = 'Connexion au moteur…';
+
+      try {
+        const response = await fetch('/api/v1/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': token,
+            'Accept': 'application/json'
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify({ message, model: select?.value || '' })
+        });
+        const data = await readJson(response);
+
+        const assistantMessage = document.createElement('div');
+        assistantMessage.className = 'message assistant-message';
+        const answer = document.createElement('p');
+        answer.textContent = data.message || 'Le moteur n’a pas répondu.';
+        assistantMessage.appendChild(answer);
+        messages.appendChild(assistantMessage);
+
+        status.textContent = data.error === 'MODEL_NOT_CONNECTED'
+          ? 'Le moteur sera connecté depuis la branche model.'
+          : (data.message || 'Erreur.');
+      } catch (error) {
+        status.textContent = error.message || 'Impossible de contacter MindCode.';
+      }
+      messages.scrollTop = messages.scrollHeight;
+    });
+  }
+})();
