@@ -40,10 +40,10 @@ Le script produit `checkpoints/seria.pt`. Le nombre de paramètres initial est v
 
 - tokenizer : encodage UTF-8 byte-level, vocabulaire fixe de 258 tokens ;
 - modèle : Transformer causal decoder-only avec embeddings positionnels ;
-- agents : sélection d'une stratégie (code, debug, documentation ou généraliste) ;
+- agents : sélection d'une stratégie (code, debug, documentation, Skills ou généraliste) ;
 - Skills : fondamentaux chargés par défaut, puis Skills pertinents selon le prompt ;
 - limites : contexte, sortie et nombre de Skills bornés par configuration ;
-- mémoire : désactivée par défaut ; aucune conversation n'est persistée par défaut. Pour l'activer, définir \`SERIA_ALLOW_MEMORY=1\` ET envoyer explicitement \`memory: true\` avec un \`user_id\` numérique. Chaque compte est isolé et l'historique est limité aux 20 derniers échanges.
+- mémoire : désactivée par défaut ; aucune conversation n'est persistée par défaut. Pour l'activer, définir `SERIA_ALLOW_MEMORY=1` ET envoyer explicitement `memory: true` avec un `user_id` numérique. Chaque compte est isolé et l'historique est limité aux 20 derniers échanges.
 
 ## Routes HTTP
 
