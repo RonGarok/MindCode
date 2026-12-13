@@ -23,7 +23,7 @@ Instruction tuning accepts JSONL, one object per line, in either format:
     {"messages":[{"role":"user","content":"Que fait len() en Python ?"},{"role":"assistant","content":"len() renvoie le nombre d'éléments."}]}
     {"prompt":"Question : que fait len() ?","completion":"len() renvoie le nombre d'éléments."}
 
-Every messages record must end with an assistant message. Prompt tokens are masked from instruction loss. Keep a fixed held-out test set out of training and model selection.
+Every messages record must end with an assistant message. Prompt tokens are masked from instruction loss. Provide separate training and validation files for both pretraining and instruction tuning; the CLI requires --validation-input and never randomly splits adjacent tokens from one document. Keep a third fixed held-out test set out of training and model selection.
 
 ## Pipeline
 
@@ -35,8 +35,8 @@ Every messages record must end with an assistant message. Prompt tokens are mask
 Example commands from Seria/:
 
     python -m seria.v02.train tokenizer --input data/pretraining.txt --output tokenizers/seria-bpe-4096.json --vocab-size 4096
-    python -m seria.v02.train pretrain --input data/pretraining.txt --tokenizer tokenizers/seria-bpe-4096.json --steps 1000 --batch-size 2 --seq-len 512 --cpu-threads 2 --output checkpoints/seria-v02-pretrain.pt
-    python -m seria.v02.train finetune --input data/instructions.jsonl --tokenizer tokenizers/seria-bpe-4096.json --init checkpoints/seria-v02-pretrain.pt --steps 500 --batch-size 2 --seq-len 512 --cpu-threads 2 --output checkpoints/seria-v02.pt
+    python -m seria.v02.train pretrain --input data/pretraining.txt --validation-input data/pretraining-validation.txt --tokenizer tokenizers/seria-bpe-4096.json --steps 1000 --batch-size 2 --seq-len 512 --cpu-threads 2 --output checkpoints/seria-v02-pretrain.pt
+    python -m seria.v02.train finetune --input data/instructions-train.jsonl --validation-input data/instructions-validation.jsonl --tokenizer tokenizers/seria-bpe-4096.json --init checkpoints/seria-v02-pretrain.pt --steps 500 --batch-size 2 --seq-len 512 --cpu-threads 2 --output checkpoints/seria-v02.pt
 
 The corpus must yield many independent 512-token windows. Example step counts are smoke-test starting points, not a recommended full training schedule. On a 4-vCPU/4-GB VPS, training can be slow; monitor RAM, disk and validation loss. Save checkpoints outside version control unless explicitly intended.
 
