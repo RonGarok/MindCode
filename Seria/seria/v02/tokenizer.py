@@ -22,7 +22,7 @@ class SeriaBPETokenizer:
     @classmethod
     def train(cls, files: list[str | Path], vocab_size: int = 4096, min_frequency: int = 2):
         paths = [str(Path(p)) for p in files]
-        if vocab_size < 256: raise ValueError("vocab_size must be at least 256")
+        if vocab_size < 260: raise ValueError("vocab_size must be at least 260 (256 byte symbols plus four special tokens)")
         if not paths or any(not Path(p).is_file() for p in paths): raise FileNotFoundError("Tokenizer input file missing")
         backend = Tokenizer(models.BPE(unk_token="<|unk|>"))
         backend.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
