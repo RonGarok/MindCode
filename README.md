@@ -68,7 +68,7 @@ drive.mount('/content/drive')
 
 ```bash
 !python -m seria.train --config configs/seria.yaml --phase pretrain
-!python -m seria.train --config configs/seria.yaml --phase sft
+!python -m seria.train --config configs/seria.yaml --phase sft --init-from /content/drive/MyDrive/Seria/checkpoints/seria-pretrain-final.pt
 !python -m seria.evaluate --config configs/seria.yaml --split test
 ```
 
