@@ -1,6 +1,6 @@
 """Build a larger French-only pretraining corpus from Wikimedia Wikipedia."""
 from __future__ import annotations
-import argparse, hashlib, json, re
+import argparse, gc, hashlib, json, re
 from pathlib import Path
 
 def clean(text: str) -> str:
@@ -34,10 +34,13 @@ def main() -> None:
     counts = {name: 0 for name in handles}
     chars = {name: 0 for name in handles}
     seen = set()
+    stream = None
+    iterator = None
     try:
         stream = load_dataset("wikimedia/wikipedia", "20231101.fr",
                               split="train", streaming=True)
-        for row in stream:
+        iterator = iter(stream)
+        for row in iterator:
             title = str(row.get("title", "")).strip()
             body = clean(str(row.get("text", "")))
             if not title or len(body) < args.min_chars:
@@ -54,8 +57,15 @@ def main() -> None:
             if sum(counts.values()) >= args.max_articles:
                 break
     finally:
+        close = getattr(iterator, "close", None)
+        if callable(close):
+            close()
         for handle in handles.values():
+            handle.flush()
             handle.close()
+        del iterator
+        del stream
+        gc.collect()
 
     if counts["train"] < 100 or counts["validation"] < 2 or counts["test"] < 2:
         raise RuntimeError(f"Dataset stream produced too few usable articles: {counts}")
