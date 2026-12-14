@@ -205,7 +205,7 @@
           const promptTokens = Number(usage.prompt_tokens);
           const completionTokens = Number(usage.completion_tokens);
           tokenUsageButton.hidden = false;
-          if (Number.isFinite(total) && total >= 0) {
+          if (usage.total_tokens !== undefined && usage.total_tokens !== null && Number.isFinite(total) && total >= 0) {
             tokenUsageButton.textContent = total.toLocaleString('fr-FR') + ' tokens';
             tokenUsageButton.title = 'Cette réponse : ' +
               (Number.isFinite(promptTokens) ? promptTokens.toLocaleString('fr-FR') + ' tokens en entrée' : 'entrée non détaillée') +
