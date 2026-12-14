@@ -42,7 +42,7 @@ check_result('Base SQLite', $dbOk, $dbOk ? 'dossier accessible et connexion SQLi
 $models = mindcode_models();
 check_result('Registre des modèles', count($models) > 0, count($models).' modèle(s) chargé(s)'.(count($models) ? ' : '.implode(', ', array_column($models, 'id')) : ' — vérifier models.txt'));
 
-$url = trim((string)getenv('MINDCODE_MODEL_API_URL')) ?: 'https://silver-parrot-56422.zap.cloud:6473/v1/chat/completions';
+$url = trim((string)getenv('MINDCODE_MODEL_API_URL')) ?: 'https://silver-parrot-56422.zap.cloud/v1/chat/completions';
 $key = trim((string)getenv('MINDCODE_MODEL_API_KEY'));
 $caInfo = trim((string)getenv('MINDCODE_MODEL_CAINFO'));
 $parts = parse_url($url);
