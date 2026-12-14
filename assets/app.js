@@ -22,6 +22,38 @@
   ];
   const landingPhrase = document.getElementById('landing-phrase');
   if (landingPhrase) landingPhrase.textContent = landingPhrases[Math.floor(Math.random() * landingPhrases.length)];
+
+  const preferenceDefaults = {enterSend:true,showTokenUsage:true,confirmDelete:true,reducedMotion:false,density:'comfortable'};
+  let uiPreferences = {...preferenceDefaults};
+  try {
+    const saved = JSON.parse(localStorage.getItem('mindcode-ui-preferences') || '{}');
+    uiPreferences = {...preferenceDefaults, ...saved};
+  } catch {}
+  const preferenceIds = {
+    enterSend:'pref-enter-send', showTokenUsage:'pref-token-usage',
+    confirmDelete:'pref-confirm-delete', reducedMotion:'pref-reduced-motion', density:'pref-density'
+  };
+  function applyUiPreferences() {
+    document.documentElement.dataset.reducedMotion = uiPreferences.reducedMotion ? 'true' : 'false';
+    document.documentElement.dataset.density = uiPreferences.density === 'compact' ? 'compact' : 'comfortable';
+    const tokenButton = document.getElementById('token-usage');
+    if (tokenButton && !uiPreferences.showTokenUsage) tokenButton.hidden = true;
+  }
+  Object.entries(preferenceIds).forEach(([key,id]) => {
+    const field = document.getElementById(id);
+    if (field) field.type === 'checkbox' ? field.checked = !!uiPreferences[key] : field.value = uiPreferences[key];
+  });
+  applyUiPreferences();
+  document.getElementById('save-interface-preferences')?.addEventListener('click', () => {
+    Object.entries(preferenceIds).forEach(([key,id]) => {
+      const field = document.getElementById(id);
+      if (field) uiPreferences[key] = field.type === 'checkbox' ? field.checked : field.value;
+    });
+    try { localStorage.setItem('mindcode-ui-preferences', JSON.stringify(uiPreferences)); } catch {}
+    applyUiPreferences();
+    note(document.getElementById('interface-preferences-status'), 'Préférences enregistrées dans ce navigateur.');
+  });
+
   // Direct PHP endpoint keeps the app functional even when mod_rewrite is unavailable.
   const api = route => '/api.php?route=' + encodeURIComponent(route);
   const note = (el, message, bad = false) => {
@@ -65,6 +97,7 @@
         });
         const data = await readJson(response);
         if (!response.ok || !data.ok) {
+          if (data.redirect) { window.location.assign(data.redirect); return; }
           throw new Error(data.message || `Erreur serveur (HTTP ${response.status}).`);
         }
         note(message, data.message || 'Enregistré.');
@@ -177,7 +210,7 @@
     const rename=event.target.closest('[data-rename-conversation]');
     const remove=event.target.closest('[data-delete-conversation]');
     if(rename){const id=rename.dataset.renameConversation;const current=rename.closest('.history-row')?.querySelector('.history-open')?.textContent||'';const title=window.prompt('Nouveau titre de la discussion :',current);if(title===null||!title.trim())return;try{await apiRequest('conversations/'+id,{method:'PATCH',body:JSON.stringify({title:title.trim()})});await refreshHistory();}catch(error){window.alert(error.message);}return;}
-    if(remove){const id=remove.dataset.deleteConversation;if(!window.confirm('Supprimer définitivement cette discussion et ses messages ?'))return;try{await apiRequest('conversations/'+id,{method:'DELETE',body:JSON.stringify({})});if(Number(activeConversationId)===Number(id)){activeConversationId=null;document.getElementById('messages')?.replaceChildren();document.getElementById('welcome')?.classList.remove('is-hidden');}await refreshHistory();}catch(error){window.alert(error.message);}return;}
+    if(remove){const id=remove.dataset.deleteConversation;if(uiPreferences.confirmDelete && !window.confirm('Supprimer définitivement cette discussion et ses messages ?'))return;try{await apiRequest('conversations/'+id,{method:'DELETE',body:JSON.stringify({})});if(Number(activeConversationId)===Number(id)){activeConversationId=null;document.getElementById('messages')?.replaceChildren();document.getElementById('welcome')?.classList.remove('is-hidden');}await refreshHistory();}catch(error){window.alert(error.message);}return;}
     if(open){const id=open.dataset.openConversation;try{const data=await apiRequest('conversations/'+id);activeConversationId=Number(id);const messages=document.getElementById('messages');const welcome=document.getElementById('welcome');messages.replaceChildren();welcome?.classList.add('is-hidden');data.messages.forEach(item=>{const el=document.createElement('div');el.className='message '+(item.role==='user'?'user-message':'assistant-message');const p=document.createElement('p');p.textContent=item.content;el.appendChild(p);messages.appendChild(el);});messages.scrollTop=messages.scrollHeight;await refreshHistory();}catch(error){window.alert(error.message);}}
   });
 
@@ -189,6 +222,12 @@
   if (chat) {
     const input=document.getElementById('prompt'),messages=document.getElementById('messages'),welcome=document.getElementById('welcome'),status=document.getElementById('chat-status');
     input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,180)+'px';});
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey && uiPreferences.enterSend) {
+        event.preventDefault();
+        chat.requestSubmit();
+      }
+    });
     chat.addEventListener('submit',async event=>{
       event.preventDefault();const message=input.value.trim();if(!message)return;
       welcome?.classList.add('is-hidden');
@@ -204,7 +243,7 @@
           const total = Number(usage.total_tokens);
           const promptTokens = Number(usage.prompt_tokens);
           const completionTokens = Number(usage.completion_tokens);
-          tokenUsageButton.hidden = false;
+          tokenUsageButton.hidden = !uiPreferences.showTokenUsage;
           if (usage.total_tokens !== undefined && usage.total_tokens !== null && Number.isFinite(total) && total >= 0) {
             tokenUsageButton.textContent = total.toLocaleString('fr-FR') + ' tokens';
             tokenUsageButton.title = 'Cette réponse : ' +
