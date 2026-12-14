@@ -12,11 +12,13 @@ import json
 import re
 from pathlib import Path
 
+
 def clean(text: str) -> str:
     text = text.replace("\\x00", " ")
     text = re.sub(r"\\[\\d+\\]", " ", text)
     text = re.sub(r"\\s+", " ", text)
     return text.strip()
+
 
 def split_for(key: str) -> str:
     value = int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16) % 100
@@ -25,6 +27,7 @@ def split_for(key: str) -> str:
     if value <= 2:
         return "validation"
     return "train"
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -96,6 +99,7 @@ def main() -> None:
         encoding="utf-8",
     )
     print(json.dumps(manifest, ensure_ascii=False), flush=True)
+
 
 if __name__ == "__main__":
     main()
