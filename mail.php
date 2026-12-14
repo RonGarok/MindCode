@@ -87,7 +87,10 @@ function mindcode_send_verification_email(string $recipient, string $code): bool
     $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
     $identity = is_string($raw) ? json_decode($raw, true) : null;
-    $actualSender = is_array($identity) ? strtolower((string)($identity['mail'] ?? $identity['userPrincipalName'] ?? '')) : '';
+    $actualSender = is_array($identity) ? strtolower(trim((string)($identity['mail'] ?? ''))) : '';
+    if ($actualSender === '' && is_array($identity)) {
+        $actualSender = strtolower(trim((string)($identity['userPrincipalName'] ?? '')));
+    }
     if ($status < 200 || $status >= 300 || $actualSender !== $sender) {
         error_log('MindCode mail: OAuth mailbox does not match configured sender (HTTP '.$status.').');
         return false;
