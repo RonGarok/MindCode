@@ -5,7 +5,7 @@ declare(strict_types=1);
 // MINDCODE CONFIGURATION (SERVER SIDE ONLY)
 // ========================================
 // This file is PHP: these values are never sent to the browser.
-$modelApiUrl = trim((string)getenv('MINDCODE_MODEL_API_URL')) ?: 'https://silver-parrot-56422.zap.cloud:6473/v1/chat/completions';
+$modelApiUrl = trim((string)getenv('MINDCODE_MODEL_API_URL')) ?: 'https://silver-parrot-56422.zap.cloud/v1/chat/completions';
 $modelApiKey = trim((string)getenv('MINDCODE_MODEL_API_KEY'));
 $modelCaInfo = trim((string)getenv('MINDCODE_MODEL_CAINFO')); // Empty for a publicly trusted certificate.
 define('MINDCODE_MODEL_API_URL', $modelApiUrl);
