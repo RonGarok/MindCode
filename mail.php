@@ -110,3 +110,22 @@ function mindcode_send_verification_email(string $recipient, string $code): bool
 
     return mindcode_mailjet_send($recipient, 'Ton code de vérification MindCode', $text, $html);
 }
+
+/**
+ * One-time code required after a password-based login.
+ */
+function mindcode_send_login_code_email(string $recipient, string $code): bool {
+    $safeCode = htmlspecialchars($code, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $html = '<!doctype html><html lang="fr"><body style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#20242b">'
+        . '<div style="font-size:22px;font-weight:700;margin:28px 0">MindCode</div>'
+        . '<h2>Code de connexion</h2>'
+        . '<p>Utilise ce code pour confirmer ta connexion à ton compte MindCode :</p>'
+        . '<div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px 22px;background:#f1f2f4;border-radius:10px;display:inline-block">'
+        . $safeCode . '</div>'
+        . '<p>Ce code expire dans 15 minutes. Si tu n’es pas à l’origine de cette connexion, ignore ce message et change ton mot de passe.</p>'
+        . '<p style="color:#737b86;font-size:12px">MindCode · Projet étudiant indépendant</p>'
+        . '</body></html>';
+    $text = "MindCode\n\nCode de connexion\nUtilise ce code pour confirmer ta connexion :\n\n"
+        . $code . "\n\nCe code expire dans 15 minutes. Si tu n’es pas à l’origine de cette connexion, ignore ce message.\n";
+    return mindcode_mailjet_send($recipient, 'Ton code de connexion MindCode', $text, $html);
+}
