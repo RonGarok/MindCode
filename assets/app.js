@@ -94,7 +94,7 @@
 
   const historyList = document.getElementById('conversation-list');
   const profileForm = document.getElementById('profile-form');
-  const currentPage = location.pathname;
+  const chat = document.getElementById('chat-form');
   let activeConversationId = null;
 
   async function apiRequest(route, options = {}) {
@@ -179,7 +179,7 @@
         const assistantMessage=document.createElement('div');assistantMessage.className='message assistant-message';const answer=document.createElement('p');answer.textContent=data.message||'Le moteur n’a pas répondu.';assistantMessage.appendChild(answer);messages.appendChild(assistantMessage);
         status.textContent='Réponse de Seria reçue · '+(data.model||select?.value||'modèle')+' · historique sauvegardé sur MindCode';
         await refreshHistory();
-      }catch(error){status.textContent=error.message||'Impossible de contacter MindCode.';}
+      }catch(error){status.textContent=error.message||'Impossible de contacter MindCode.';await refreshHistory();}
       finally{if(send)send.disabled=false;messages.scrollTop=messages.scrollHeight;}
     });
   }
