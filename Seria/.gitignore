@@ -8,3 +8,6 @@ storage/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+backups/
+artifacts/
+tokenizers/
