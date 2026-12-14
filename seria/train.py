@@ -105,26 +105,27 @@ def main():
     if args.resume:
         start=load_checkpoint(args.resume,model,optimizer,scheduler,scaler,device)
         print(f"Reprise depuis l'étape {start}")
-    model.train(); optimizer.zero_grad(set_to_none=True)
-    iterator=iter(train_loader); running=0.0; last=time.time()
+    model.train()
+    iterator=iter(train_loader); running=0.0
     out=Path(tc["output_dir"]); out.mkdir(parents=True,exist_ok=True)
     pbar=tqdm(range(start,total),desc=args.phase)
     for step in pbar:
-        try: x,y=next(iterator)
-        except StopIteration:
-            iterator=iter(train_loader); x,y=next(iterator)
-        x=x.to(device); y=y.to(device)
-        with torch.autocast(device_type="cuda",dtype=torch.float16,enabled=amp):
-            _,loss=model(x,y)
-            scaled_loss=loss/tc["grad_accum_steps"]
-        scaler.scale(scaled_loss).backward()
-        running+=loss.item()
-        if (step+1)%tc["grad_accum_steps"]==0 or step+1==total:
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(),tc["grad_clip"])
-            scaler.step(optimizer); scaler.update(); optimizer.zero_grad(set_to_none=True); scheduler.step()
+        optimizer.zero_grad(set_to_none=True)
+        for micro in range(tc["grad_accum_steps"]):
+            try: x,y=next(iterator)
+            except StopIteration:
+                iterator=iter(train_loader); x,y=next(iterator)
+            x=x.to(device); y=y.to(device)
+            with torch.autocast(device_type="cuda",dtype=torch.float16,enabled=amp):
+                _,loss=model(x,y)
+                scaled_loss=loss/tc["grad_accum_steps"]
+            scaler.scale(scaled_loss).backward()
+            running+=loss.item()
+        scaler.unscale_(optimizer)
+        torch.nn.utils.clip_grad_norm_(model.parameters(),tc["grad_clip"])
+        scaler.step(optimizer); scaler.update(); scheduler.step()
         if (step+1)%tc["log_interval"]==0:
-            pbar.set_postfix(loss=f"{running/tc['log_interval']:.4f}",lr=f"{scheduler.get_last_lr()[0]:.2e}")
+            pbar.set_postfix(loss=f"{running/(tc['log_interval']*tc['grad_accum_steps']):.4f}",lr=f"{scheduler.get_last_lr()[0]:.2e}")
             running=0.0
         if (step+1)%tc["eval_interval"]==0:
             val=evaluate_loss(model,val_loader,device,amp)
