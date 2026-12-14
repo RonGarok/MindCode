@@ -68,6 +68,8 @@ jobs:
         run: |
           python -m seria.v02.train finetune --input data/fr/expanded/instructions-train.jsonl --validation-input data/fr/expanded/instructions-validation.jsonl --tokenizer artifacts/seria-bpe.json --init artifacts/seria-v02-pretrain.pt --steps "$STEPS" --batch-size 2 --seq-len 192 --eval-interval 50 --eval-batches 4 --cpu-threads 2 --output artifacts/seria-v02-fr.pt
       - name: Smoke-test final checkpoint
+        env:
+          PYTHONPATH: .
         run: python scripts/evaluate_v02_french.py --checkpoint artifacts/seria-v02-fr.pt --tokenizer artifacts/seria-bpe.json --max-new-tokens 24
       - name: Package model, tokenizer, corpus and held-out sets
         run: |
