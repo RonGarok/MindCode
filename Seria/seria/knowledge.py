@@ -206,6 +206,29 @@ class KnowledgeStore:
                            (title or _host(url), piece, url))
         return True
 
+    def add_document_if_absent(self, url: str, title: str, content: str, confidence: float) -> bool:
+        """Insert a document only when its stable URI is absent; never overwrite."""
+        content = content[:MAX_TEXT_CHARS].strip()
+        if len(content) < 120:
+            return False
+        pieces = list(_chunks(content))
+        if not pieces:
+            return False
+        with closing(self._connect()) as db, db:
+            cursor = db.execute(
+                "INSERT OR IGNORE INTO documents(url,title,domain,confidence,content,fetched_at,status) "
+                "VALUES(?,?,?,?,?,?, 'active')",
+                (url, title or "Seria internal note", "internal", float(confidence), content, int(time.time()))
+            )
+            if cursor.rowcount != 1:
+                return False
+            for piece in pieces:
+                db.execute("INSERT INTO knowledge_chunks(url,title,content) VALUES(?,?,?)",
+                           (url, title or "Seria internal note", piece))
+                db.execute("INSERT INTO knowledge_fts(title,content,url) VALUES(?,?,?)",
+                           (title or "Seria internal note", piece, url))
+        return True
+
     def search(self, query: str, limit: int = 3) -> list[dict]:
         terms = list(dict.fromkeys(re.findall(r"[\w]{3,}", query.lower(), flags=re.UNICODE)))[:8]
         if not terms:
