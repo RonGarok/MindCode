@@ -100,3 +100,17 @@
   .model-picker select{max-width:108px}
   .topbar-right>.top-link{display:none}
 }
+
+.verification-notice{margin:0 0 18px;padding:12px 14px;border:1px solid rgba(217,119,87,.3);border-radius:9px;background:rgba(217,119,87,.08);color:var(--ink);font-size:12px;line-height:1.6}
+.resend-form{margin-top:12px}
+.interface-preferences .memory-setting{display:flex;align-items:center;gap:10px;margin:12px 0;color:var(--ink);font-size:13px}
+.interface-preferences .memory-setting input{width:16px;height:16px;flex:0 0 auto;accent-color:var(--accent)}
+.interface-preferences>label[for="pref-density"]{display:block;margin:18px 0 7px;font-size:12px;font-weight:600}
+.interface-preferences>select{width:100%;padding:11px 12px;border:1px solid #ded9d0;border-radius:8px;background:#fffefa;color:var(--ink)}
+:root[data-theme="dark-gray"] .verification-notice,:root[data-theme="midnight"] .verification-notice{background:rgba(217,119,87,.1);border-color:rgba(217,119,87,.3)}
+:root[data-theme="dark-gray"] .interface-preferences>select,:root[data-theme="dark-gray"] .interface-preferences input:not([type="checkbox"]){background:#262a30;color:var(--ink);border-color:#4a515a}
+:root[data-theme="midnight"] .interface-preferences>select{background:rgba(7,13,22,.58);color:var(--ink);border-color:#354a62}
+:root[data-theme="midnight"] .interface-preferences .memory-setting{color:var(--ink)}
+:root[data-density="compact"] .message{margin-bottom:9px;padding-top:10px;padding-bottom:10px}
+:root[data-density="compact"] .assistant-message p,:root[data-density="compact"] .user-message p{line-height:1.5}
+:root[data-reduced-motion="true"] *, :root[data-reduced-motion="true"] *::before, :root[data-reduced-motion="true"] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
