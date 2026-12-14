@@ -11,6 +11,7 @@ define('MINDCODE_MODEL_CAINFO', '/absolute/path/to/seria.crt'); // Empty if usin
 
 require_once __DIR__ . '/model_registry.php';
 require_once __DIR__ . '/site_memory.php';
+require_once __DIR__ . '/mail.php';
 ini_set('display_errors','0'); ini_set('log_errors','1');
 set_exception_handler(static function (Throwable $e): void {
     error_log('MindCode API: '.$e);
@@ -32,8 +33,14 @@ function api_db():PDO {
  if(!is_dir(dirname($path)) && !mkdir(dirname($path),0750,true) && !is_dir(dirname($path))) throw new RuntimeException('Cannot create storage directory');
  $pdo=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
  $pdo->exec('PRAGMA foreign_keys=ON'); $pdo->exec('PRAGMA busy_timeout=5000');
- $pdo->exec('CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL COLLATE NOCASE UNIQUE,email TEXT NOT NULL COLLATE NOCASE UNIQUE,password_hash TEXT NOT NULL,preferred_model TEXT NULL,memory_enabled INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
- $cols=$pdo->query('PRAGMA table_info(users)')->fetchAll();if(!in_array('memory_enabled',array_column($cols,'name'),true))$pdo->exec('ALTER TABLE users ADD COLUMN memory_enabled INTEGER NOT NULL DEFAULT 0');
+ $pdo->exec('CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL COLLATE NOCASE UNIQUE,email TEXT NOT NULL COLLATE NOCASE UNIQUE,password_hash TEXT NOT NULL,preferred_model TEXT NULL,memory_enabled INTEGER NOT NULL DEFAULT 0,email_verified INTEGER NOT NULL DEFAULT 1,verification_code_hash TEXT NULL,verification_expires_at INTEGER NULL,verification_sent_at INTEGER NULL,verification_attempts INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+ $cols=$pdo->query('PRAGMA table_info(users)')->fetchAll();$names=array_column($cols,'name');
+ if(!in_array('memory_enabled',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN memory_enabled INTEGER NOT NULL DEFAULT 0');
+ if(!in_array('email_verified',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1');
+ if(!in_array('verification_code_hash',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN verification_code_hash TEXT NULL');
+ if(!in_array('verification_expires_at',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN verification_expires_at INTEGER NULL');
+ if(!in_array('verification_sent_at',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN verification_sent_at INTEGER NULL');
+ if(!in_array('verification_attempts',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN verification_attempts INTEGER NOT NULL DEFAULT 0');
  mindcode_site_schema($pdo);
  return $pdo;
 }
@@ -44,6 +51,14 @@ function need_csrf(array $d):void{$v=$_SERVER['HTTP_X_CSRF_TOKEN']??($d['csrf_to
 function api_user():?array{if(empty($_SESSION['uid']))return null;$q=api_db()->prepare('SELECT id,username,email,preferred_model,memory_enabled,created_at FROM users WHERE id=?');$q->execute([(int)$_SESSION['uid']]);$u=$q->fetch();if(!$u)unset($_SESSION['uid']);return $u?:null;}
 function api_models():array{return mindcode_models();}
 function valid_name(string $s):bool{return (bool)preg_match('/^[A-Za-z0-9_-]{3,32}$/',$s);}
+function issue_verification(PDO $pdo,int $userId,string $email):bool {
+ $code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);
+ $hash=password_hash($code,PASSWORD_DEFAULT);
+ $q=$pdo->prepare('UPDATE users SET verification_code_hash=?,verification_expires_at=?,verification_sent_at=?,verification_attempts=0 WHERE id=? AND email_verified=0');
+ $q->execute([$hash,time()+900,time(),$userId]);
+ if($q->rowCount()!==1)return false;
+ return mindcode_send_verification_email($email,$code);
+}
 $route=trim((string)($_GET['route']??''),'/');$method=strtoupper($_SERVER['REQUEST_METHOD']??'GET');
 
 if($route==='models'&&$method==='GET')out(['ok'=>true,'models'=>api_models()]);
@@ -55,16 +70,53 @@ if($route==='auth/register'){
  if(!valid_name($name))out(['ok'=>false,'error'=>'INVALID_USERNAME','message'=>'Le nom doit contenir 3 à 32 caractères : lettres, chiffres, _ ou -.'],422);
  if(!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>254)out(['ok'=>false,'error'=>'INVALID_EMAIL','message'=>'Adresse e-mail invalide.'],422);
  if(strlen($pass)<10||strlen($pass)>200)out(['ok'=>false,'error'=>'INVALID_PASSWORD','message'=>'Le mot de passe doit contenir entre 10 et 200 caractères.'],422);
- try{$q=api_db()->prepare('INSERT INTO users(username,email,password_hash) VALUES(?,?,?)');$q->execute([$name,$email,password_hash($pass,PASSWORD_DEFAULT)]);session_regenerate_id(true);$_SESSION['uid']=(int)api_db()->lastInsertId();$_SESSION['csrf']=bin2hex(random_bytes(32));out(['ok'=>true,'message'=>'Compte créé.','redirect'=>'/']);}
+ try{
+  $pdo=api_db();$q=$pdo->prepare('INSERT INTO users(username,email,password_hash,email_verified) VALUES(?,?,?,0)');
+  $q->execute([$name,$email,password_hash($pass,PASSWORD_DEFAULT)]);$userId=(int)$pdo->lastInsertId();
+  session_regenerate_id(true);unset($_SESSION['uid']);$_SESSION['pending_verification_email']=$email;$_SESSION['csrf']=bin2hex(random_bytes(32));
+  $sent=issue_verification($pdo,$userId,$email);
+  $_SESSION['verification_notice']=$sent?'Un code de vérification vient d’être envoyé.':'Ton compte est créé, mais l’envoi du code est momentanément indisponible. Réessaie plus tard.';
+  out(['ok'=>true,'message'=>$_SESSION['verification_notice'],'redirect'=>'/verify-email']);
+ }
  catch(PDOException $e){if(str_contains(strtolower($e->getMessage()),'unique'))out(['ok'=>false,'error'=>'ACCOUNT_EXISTS','message'=>'Ce nom d’utilisateur ou cette adresse e-mail est déjà utilisé.'],409);error_log($e->getMessage());out(['ok'=>false,'error'=>'SERVER_ERROR','message'=>'Impossible de créer le compte.'],500);}
 }
+
+if($route==='auth/verify-email'){
+ need_method('POST');$d=data_in();need_csrf($d);
+ $email=strtolower(trim((string)($_SESSION['pending_verification_email']??'')));
+ $code=trim((string)($d['code']??''));
+ if($email===''||!preg_match('/^[0-9]{6}$/',$code))out(['ok'=>false,'error'=>'INVALID_CODE','message'=>'Saisis le code à six chiffres reçu par e-mail.'],422);
+ $q=api_db()->prepare('SELECT id,verification_code_hash,verification_expires_at,verification_attempts,email_verified FROM users WHERE email=?');$q->execute([$email]);$u=$q->fetch();
+ if(!$u)out(['ok'=>false,'error'=>'VERIFICATION_NOT_FOUND','message'=>'Aucune vérification en attente pour cette adresse.'],404);
+ if((int)$u['email_verified']===1){unset($_SESSION['pending_verification_email']);out(['ok'=>true,'message'=>'Adresse déjà vérifiée.','redirect'=>'/login']);}
+ if((int)$u['verification_attempts']>=5)out(['ok'=>false,'error'=>'TOO_MANY_ATTEMPTS','message'=>'Trop de tentatives. Demande un nouveau code.'],429);
+ if(empty($u['verification_expires_at'])||(int)$u['verification_expires_at']<time())out(['ok'=>false,'error'=>'CODE_EXPIRED','message'=>'Ce code a expiré. Demande-en un nouveau.'],422);
+ $q=api_db()->prepare('UPDATE users SET verification_attempts=verification_attempts+1 WHERE id=?');$q->execute([$u['id']]);
+ if(empty($u['verification_code_hash'])||!password_verify($code,$u['verification_code_hash']))out(['ok'=>false,'error'=>'INVALID_CODE','message'=>'Code incorrect. Vérifie le message reçu.'],422);
+ $q=api_db()->prepare('UPDATE users SET email_verified=1,verification_code_hash=NULL,verification_expires_at=NULL,verification_sent_at=NULL,verification_attempts=0 WHERE id=?');$q->execute([$u['id']]);
+ session_regenerate_id(true);$_SESSION['uid']=(int)$u['id'];unset($_SESSION['pending_verification_email'],$_SESSION['verification_notice']);$_SESSION['csrf']=bin2hex(random_bytes(32));
+ out(['ok'=>true,'message'=>'Adresse e-mail vérifiée. Bienvenue sur MindCode.','redirect'=>'/app']);
+}
+if($route==='auth/resend-verification'){
+ need_method('POST');$d=data_in();need_csrf($d);
+ $email=strtolower(trim((string)($_SESSION['pending_verification_email']??'')));
+ if($email==='')out(['ok'=>false,'error'=>'NO_PENDING_VERIFICATION','message'=>'Aucune vérification en attente.'],400);
+ $q=api_db()->prepare('SELECT id,email_verified,verification_sent_at FROM users WHERE email=?');$q->execute([$email]);$u=$q->fetch();
+ if(!$u|| (int)$u['email_verified']===1)out(['ok'=>true,'message'=>'Si une vérification est nécessaire, un nouveau code sera envoyé.']);
+ if(!empty($u['verification_sent_at']) && (time()-(int)$u['verification_sent_at'])<60)out(['ok'=>false,'error'=>'RESEND_TOO_SOON','message'=>'Attends une minute avant de demander un autre code.'],429);
+ $sent=issue_verification(api_db(),(int)$u['id'],$email);
+ if(!$sent)out(['ok'=>false,'error'=>'EMAIL_DELIVERY_FAILED','message'=>'L’envoi du code a échoué. Le service e-mail doit être configuré.'],503);
+ out(['ok'=>true,'message'=>'Un nouveau code vient d’être envoyé.']);
+}
+
 if($route==='auth/login'){
  need_method('POST');$d=data_in();need_csrf($d);$identity=trim((string)($d['identity']??''));$pass=(string)($d['password']??'');
  if($identity===''||$pass==='')out(['ok'=>false,'error'=>'MISSING_FIELDS','message'=>'Renseigne ton identifiant et ton mot de passe.'],422);
- $q=api_db()->prepare('SELECT id,password_hash FROM users WHERE username=:u OR email=:e LIMIT 1');$q->execute([':u'=>$identity,':e'=>$identity]);$u=$q->fetch();
+ $q=api_db()->prepare('SELECT id,email,password_hash,email_verified FROM users WHERE username=:u OR email=:e LIMIT 1');$q->execute([':u'=>$identity,':e'=>$identity]);$u=$q->fetch();
  if(!$u||!password_verify($pass,$u['password_hash']))out(['ok'=>false,'error'=>'INVALID_CREDENTIALS','message'=>'Identifiants incorrects.'],401);
+ if((int)$u['email_verified']!==1){$_SESSION['pending_verification_email']=$u['email'];out(['ok'=>false,'error'=>'EMAIL_NOT_VERIFIED','message'=>'Confirme ton adresse e-mail avant de te connecter.','redirect'=>'/verify-email'],403);}
  if(password_needs_rehash($u['password_hash'],PASSWORD_DEFAULT)){$q=api_db()->prepare('UPDATE users SET password_hash=? WHERE id=?');$q->execute([password_hash($pass,PASSWORD_DEFAULT),$u['id']]);}
- session_regenerate_id(true);$_SESSION['uid']=(int)$u['id'];$_SESSION['csrf']=bin2hex(random_bytes(32));out(['ok'=>true,'message'=>'Connexion réussie.','redirect'=>'/']);
+ session_regenerate_id(true);$_SESSION['uid']=(int)$u['id'];$_SESSION['csrf']=bin2hex(random_bytes(32));out(['ok'=>true,'message'=>'Connexion réussie.','redirect'=>'/app']);
 }
 if($route==='auth/logout'){
  need_method('POST');$d=data_in();need_csrf($d);$_SESSION=[];if(ini_get('session.use_cookies')){$p=session_get_cookie_params();setcookie(session_name(),'', ['expires'=>time()-42000,'path'=>$p['path'],'domain'=>$p['domain'],'secure'=>$p['secure'],'httponly'=>$p['httponly'],'samesite'=>'Lax']);}session_destroy();out(['ok'=>true,'message'=>'Session fermée.','redirect'=>'/']);
