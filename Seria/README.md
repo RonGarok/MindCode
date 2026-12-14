@@ -122,3 +122,25 @@ Routes : `GET /health`, `GET /v1/models`, `GET /v1/knowledge/status`, `POST /v1/
 ## Limites
 
 Seria reste un prototype de recherche. Le tokenizer est byte-level : le français accentué consomme plusieurs tokens par caractère, et le contexte mesuré en tokens correspond à des octets, pas à des mots. Le contexte actuel est court. Le système de recherche documentaire augmente les connaissances accessibles au modèle, mais ne rend pas à lui seul le Transformer plus intelligent ni ne garantit la vérité de ses réponses.
+
+
+## Seria v0.2 — amélioration linguistique française
+
+Le modèle v0.2 conserve son format de checkpoint, ses routes API et ses chemins de configuration. Le workflow ajoute une extension originale de français courant (explications, dialogue, narration, rédaction, grammaire et formulation prudente), puis entraîne à nouveau le tokenizer, le pré-entraînement et le réglage instruction. Les exemples de validation et de test restent séparés de l'entraînement.
+
+Depuis `Seria/`, le workflow produit un artefact contenant `seria-v02-fr.pt` et `seria-bpe.json`. Le script `scripts/import_v02_artifact.sh` télécharge le dernier artefact réussi avec GitHub CLI, vérifie que le checkpoint et le tokenizer sont compatibles, sauvegarde les fichiers existants, puis remplace les fichiers aux chemins déjà présents dans `.env`. Il ne modifie ni la version API (v0.2), ni les routes, ni les variables de chemin. Il faut installer GitHub CLI et exécuter `gh auth login` une fois.
+
+Exécution après un workflow réussi :
+
+```bash
+cd /home/MindCode/Seria/MindCode/Seria
+bash scripts/import_v02_artifact.sh
+```
+
+Pour afficher quelques réponses de contrôle sans modifier le service :
+
+```bash
+python scripts/evaluate_v02_french.py
+```
+
+Cette extension améliore les exemples et le temps d'entraînement, mais ne transforme pas un petit Transformer de quelques millions de paramètres en assistant généraliste fluent. La qualité doit être jugée sur les réponses de contrôle et sur un jeu de test jamais utilisé pendant l'entraînement. Pour une vraie progression, il faudra ensuite un corpus français autorisé beaucoup plus volumineux et diversifié.
