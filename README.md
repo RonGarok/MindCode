@@ -83,7 +83,7 @@ Le compteur de tokens affiche la consommation cumulée du compte (entrée, sorti
 1. Dans Brevo, vérifie que l'expéditeur `mindcode.ai@outlook.com` apparaît comme vérifié dans **Paramètres → Expéditeurs, domaines et IP → Expéditeurs**.
 2. Dans **SMTP & API → Clés API**, crée une clé API pour MindCode et copie-la immédiatement. Ne la partage jamais et ne l'ajoute jamais à GitHub.
 3. Dans le gestionnaire de fichiers InfinityFree, ouvre le fichier privé `mail-config.php` (créé à partir de `mail-config.example.php`).
-4. Remplace l'ancienne configuration Mailjet par `brevo_api_key` et colle ta clé Brevo. Garde `sender`, `sender_name` et `reply_to` avec l'adresse vérifiée. Conserve aussi `model_api_url` et `model_api_key` pour Seria.
+4. Dans `mail-config.php`, supprime les anciennes entrées `mailjet_api_key` et `mailjet_secret_key`, puis ajoute `brevo_api_key` avec ta clé Brevo. Garde `sender`, `sender_name` et `reply_to` avec l'adresse vérifiée. Conserve aussi `model_api_url` et `model_api_key` pour Seria.
 5. Vérifie que le fichier `.htaccess` fourni est présent dans le webroot et bloque l'accès HTTP direct à `mail-config.php` et au dossier `storage`.
 
 ### Test
