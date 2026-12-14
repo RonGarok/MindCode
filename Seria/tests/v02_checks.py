@@ -9,6 +9,7 @@ from seria.v02.tokenizer import SeriaBPETokenizer
 from seria.v02.data import load_instruction_jsonl, make_instruction_batch
 from seria.v02.inference import SeriaV02Runner
 from seria.v02.research import SeriaResearchAssistant
+from seria.v02.train import evaluate_instruction_loss, sample_pretraining_batch
 
 class V02Tests(unittest.TestCase):
     def setUp(self):
@@ -59,6 +60,28 @@ class V02Tests(unittest.TestCase):
         x,y=make_instruction_batch([(short_prompt,short_answer),(long_prompt,long_answer)],2,64,self.tok.pad_token_id,rng=random.Random(1))
         self.assertLess(x.size(1),64)
         self.assertEqual(tuple(x.shape),tuple(y.shape))
+    def test_pretraining_batch_sampling_is_vectorized_and_shifted(self):
+        tokens=torch.arange(80,dtype=torch.long)
+        gen_a=torch.Generator().manual_seed(123)
+        gen_b=torch.Generator().manual_seed(123)
+        x,y=sample_pretraining_batch(tokens,4,12,gen_a)
+        x2,y2=sample_pretraining_batch(tokens,4,12,gen_b)
+        self.assertEqual(tuple(x.shape),(4,12))
+        self.assertTrue(torch.equal(y[:,:-1],x[:,1:]))
+        self.assertTrue(torch.equal(x,x2))
+        self.assertTrue(torch.equal(y,y2))
+
+    def test_instruction_validation_is_deterministic_for_long_answers(self):
+        cfg=ModelConfig(vocab_size=self.tok.vocab_size,d_model=32,n_heads=4,n_layers=2,d_ff=64,max_seq_len=32,
+            bos_token_id=self.tok.bos_token_id,eos_token_id=self.tok.eos_token_id,pad_token_id=self.tok.pad_token_id)
+        model=SeriaV02(cfg)
+        prompt=self.tok.encode("### USER\\nQuestion ?\\n### ASSISTANT\\n",add_bos=True)
+        completion=self.tok.encode("Une réponse suffisamment longue pour dépasser la fenêtre de contexte. "*8,add_eos=True)
+        examples=[(prompt,completion)]*4
+        first=evaluate_instruction_loss(model,examples,2,32,self.tok.pad_token_id,"cpu")
+        second=evaluate_instruction_loss(model,examples,2,32,self.tok.pad_token_id,"cpu")
+        self.assertAlmostEqual(first,second,places=7)
+
     def test_model_forward_and_generate(self):
         cfg=ModelConfig(vocab_size=self.tok.vocab_size,d_model=32,n_heads=4,n_layers=2,d_ff=64,max_seq_len=64,
             bos_token_id=self.tok.bos_token_id,eos_token_id=self.tok.eos_token_id,pad_token_id=self.tok.pad_token_id)

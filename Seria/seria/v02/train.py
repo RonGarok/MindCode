@@ -24,6 +24,38 @@ def train_tokenizer(args):
     tok=SeriaBPETokenizer.train(args.input,args.vocab_size,args.min_frequency); tok.save(args.output)
     print(f"tokenizer_saved={args.output} vocab_size={tok.vocab_size} bos={tok.bos_token_id} eos={tok.eos_token_id} pad={tok.pad_token_id}")
 
+def sample_pretraining_batch(token_ids, batch_size, seq_len, generator):
+    """Vectorized next-token batch sampling from one pre-tokenized tensor."""
+    if token_ids.ndim != 1 or token_ids.numel() <= seq_len:
+        raise ValueError("token_ids must be 1D and longer than seq_len")
+    if batch_size < 1 or seq_len < 1:
+        raise ValueError("batch_size and seq_len must be positive")
+    starts = torch.randint(
+        0, token_ids.numel() - seq_len, (batch_size,),
+        generator=generator, device=token_ids.device,
+    )
+    offsets = torch.arange(seq_len + 1, device=token_ids.device)
+    chunks = token_ids[starts[:, None] + offsets[None, :]]
+    return chunks[:, :-1], chunks[:, 1:]
+
+
+def evaluate_pretraining_loss(model, token_ids, seq_len, eval_batches):
+    """Use fixed, evenly spaced validation windows for comparable measurements."""
+    model.eval()
+    max_start = token_ids.numel() - seq_len - 1
+    if max_start < 0:
+        raise ValueError("Validation corpus is shorter than one sequence")
+    count = min(max(1, eval_batches), max_start + 1)
+    starts = torch.linspace(
+        0, max_start, steps=count, device=token_ids.device
+    ).round().long().unique()
+    offsets = torch.arange(seq_len + 1, device=token_ids.device)
+    chunks = token_ids[starts[:, None] + offsets[None, :]]
+    with torch.inference_mode():
+        _, loss = model(chunks[:, :-1], chunks[:, 1:])
+    return float(loss.item())
+
+
 def train_pretrain(args):
     configure_cpu(args.cpu_threads); random.seed(args.seed); torch.manual_seed(args.seed)
     text=load_pretraining_text(args.input); tok=SeriaBPETokenizer.from_file(args.tokenizer)
@@ -32,38 +64,35 @@ def train_pretrain(args):
     val_ids=tok.encode(val_text,add_bos=True,add_eos=True)
     if len(ids)<args.seq_len+1 or len(val_ids)<args.seq_len+1:
         raise ValueError("Training and validation corpora must each contain at least one full sequence")
-    train_ids=ids
     cfg=ModelConfig(vocab_size=tok.vocab_size,max_seq_len=args.seq_len,bos_token_id=tok.bos_token_id,
                     eos_token_id=tok.eos_token_id,pad_token_id=tok.pad_token_id)
-    device=torch.device("cuda" if torch.cuda.is_available() else "cpu"); model=SeriaV02(cfg).to(device)
+    device=torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    train_tensor=torch.tensor(ids,dtype=torch.long,device=device)
+    val_tensor=torch.tensor(val_ids,dtype=torch.long,device=device)
+    model=SeriaV02(cfg).to(device)
     optimizer=torch.optim.AdamW(model.parameters(),lr=args.lr,weight_decay=args.weight_decay)
     scheduler=torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,T_max=args.steps)
-    rng=random.Random(args.seed); best=math.inf
+    generator=torch.Generator(device=device).manual_seed(args.seed)
+    best=math.inf
     for step in range(1,args.steps+1):
-        model.train(); xs=[]; ys=[]
-        for _ in range(args.batch_size):
-            start=rng.randint(0,len(train_ids)-args.seq_len-1); chunk=train_ids[start:start+args.seq_len+1]
-            xs.append(chunk[:-1]); ys.append(chunk[1:])
-        x=torch.tensor(xs,dtype=torch.long,device=device); y=torch.tensor(ys,dtype=torch.long,device=device)
+        model.train()
+        x,y=sample_pretraining_batch(train_tensor,args.batch_size,args.seq_len,generator)
         optimizer.zero_grad(set_to_none=True); _,loss=model(x,y)
         if loss is None or not torch.isfinite(loss): raise RuntimeError(f"Non-finite pretraining loss at step {step}")
         loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); optimizer.step(); scheduler.step()
         if step==1 or step%args.eval_interval==0 or step==args.steps:
-            model.eval(); vals=[]
-            with torch.no_grad():
-                for _ in range(args.eval_batches):
-                    start=rng.randint(0,len(val_ids)-args.seq_len-1); chunk=val_ids[start:start+args.seq_len+1]
-                    _,vl=model(torch.tensor([chunk[:-1]],device=device),torch.tensor([chunk[1:]],device=device)); vals.append(float(vl.item()))
-            score=sum(vals)/len(vals); print(f"stage=pretrain step={step}/{args.steps} train_loss={loss.item():.4f} val_loss={score:.4f}",flush=True)
+            score=evaluate_pretraining_loss(model,val_tensor,args.seq_len,args.eval_batches)
+            print(f"stage=pretrain step={step}/{args.steps} train_loss={loss.item():.4f} val_loss={score:.4f}",flush=True)
             if score<best: best=score; save_checkpoint(args.output,model,args.tokenizer,step,best,"pretrain")
 
 def evaluate_instruction_loss(model,examples,batch_size,seq_len,pad_id,device):
     """Deterministic token-weighted validation over every held-out example."""
     model.eval(); total_loss=0.0; total_tokens=0
-    with torch.no_grad():
+    rng=random.Random(0)
+    with torch.inference_mode():
         for offset in range(0,len(examples),batch_size):
             batch=examples[offset:offset+batch_size]
-            x,y=make_instruction_batch_from_examples(batch,seq_len,pad_id,device)
+            x,y=make_instruction_batch_from_examples(batch,seq_len,pad_id,device,rng)
             _,loss=model(x,y)
             count=int((y!=-100).sum().item())
             total_loss += float(loss.item())*count
