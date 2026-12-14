@@ -164,6 +164,27 @@
     return data;
   }
 
+  async function refreshTokenUsage() {
+    if (!tokenUsageButton) return;
+    try {
+      const data = await apiRequest('usage/stats');
+      const usage = data.usage || {};
+      const total = Number(usage.total_tokens || 0);
+      const prompt = Number(usage.prompt_tokens || 0);
+      const completion = Number(usage.completion_tokens || 0);
+      tokenUsageButton.textContent = 'Total : ' + total.toLocaleString('fr-FR') + ' tokens';
+      tokenUsageButton.title = 'Consommation cumulée du compte · ' +
+        prompt.toLocaleString('fr-FR') + ' tokens en entrée · ' +
+        completion.toLocaleString('fr-FR') + ' tokens en sortie · ' +
+        Number(usage.requests || 0).toLocaleString('fr-FR') + ' requêtes';
+      tokenUsageButton.hidden = !uiPreferences.showTokenUsage;
+    } catch (error) {
+      tokenUsageButton.textContent = 'Tokens indisponibles';
+      tokenUsageButton.title = error.message || 'Statistiques indisponibles.';
+      tokenUsageButton.hidden = !uiPreferences.showTokenUsage;
+    }
+  }
+
   async function refreshHistory() {
     if (!historyList) return;
     try {
@@ -218,6 +239,7 @@
     event.preventDefault();activeConversationId=null;document.getElementById('messages')?.replaceChildren();document.getElementById('welcome')?.classList.remove('is-hidden');const input=document.getElementById('prompt');if(input)input.focus();refreshHistory();
   });
   if(historyList) refreshHistory();
+  if(tokenUsageButton) refreshTokenUsage();
 
   if (chat) {
     const input=document.getElementById('prompt'),messages=document.getElementById('messages'),welcome=document.getElementById('welcome'),status=document.getElementById('chat-status');
@@ -240,20 +262,18 @@
         activeConversationId=Number(data.conversation_id);
         if (tokenUsageButton) {
           const usage = data.usage || {};
-          const total = Number(usage.total_tokens);
-          const promptTokens = Number(usage.prompt_tokens);
-          const completionTokens = Number(usage.completion_tokens);
+          const replyTotal = Number(usage.total_tokens ?? ((Number(usage.prompt_tokens || usage.input_tokens || 0)) + (Number(usage.completion_tokens || usage.output_tokens || 0))));
+          const accountTotal = Number(data.account_usage?.total_tokens || 0);
           tokenUsageButton.hidden = !uiPreferences.showTokenUsage;
-          if (usage.total_tokens !== undefined && usage.total_tokens !== null && Number.isFinite(total) && total >= 0) {
-            tokenUsageButton.textContent = total.toLocaleString('fr-FR') + ' tokens';
-            tokenUsageButton.title = 'Cette réponse : ' +
-              (Number.isFinite(promptTokens) ? promptTokens.toLocaleString('fr-FR') + ' tokens en entrée' : 'entrée non détaillée') +
-              ' · ' +
-              (Number.isFinite(completionTokens) ? completionTokens.toLocaleString('fr-FR') + ' tokens en sortie' : 'sortie non détaillée') +
-              ' · ' + total.toLocaleString('fr-FR') + ' au total';
+          if (Number.isFinite(replyTotal) && replyTotal > 0) {
+            tokenUsageButton.textContent = 'Réponse : ' + replyTotal.toLocaleString('fr-FR') +
+              ' · Total : ' + accountTotal.toLocaleString('fr-FR');
+            tokenUsageButton.title = 'Cette réponse : ' + replyTotal.toLocaleString('fr-FR') +
+              ' tokens · Consommation cumulée du compte : ' + accountTotal.toLocaleString('fr-FR') +
+              ' tokens. Le total est calculé à partir des statistiques réellement renvoyées par le moteur.';
           } else {
             tokenUsageButton.textContent = 'Tokens n/d';
-            tokenUsageButton.title = 'Le moteur n’a pas fourni de statistiques d’utilisation pour cette réponse.';
+            tokenUsageButton.title = 'Seria n’a pas fourni de statistiques pour cette réponse. Aucune estimation n’est ajoutée au total.';
           }
         }
         const assistantMessage=document.createElement('div');assistantMessage.className='message assistant-message';const answer=document.createElement('p');answer.textContent=data.message||'Le moteur n’a pas répondu.';assistantMessage.appendChild(answer);messages.appendChild(assistantMessage);
