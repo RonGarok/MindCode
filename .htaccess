@@ -1,8 +1,11 @@
 Options -Indexes
 RewriteEngine On
 
-# SQLite data and runtime files must never be served directly.
+# Private OAuth tokens and configuration must never be served directly.
 RewriteRule ^storage(?:/|$) - [F,L]
+<FilesMatch "^(mail-config\.php|mail-config\.example\.php)$">
+    Require all denied
+</FilesMatch>
 
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
