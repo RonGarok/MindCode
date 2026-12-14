@@ -1,17 +1,81 @@
-"""Build a larger French-only pretraining corpus from Wikimedia Wikipedia."""
+"""Build a larger French-only pretraining corpus from Wikimedia via the HF Dataset Viewer API.
+
+This deliberately avoids the Hugging Face `datasets` streaming iterator: the
+previous implementation left background HTTP/fsspec work alive during Python
+shutdown on GitHub Actions.
+"""
 from __future__ import annotations
-import argparse, gc, hashlib, json, re
+
+import argparse
+import hashlib
+import json
+import re
+import time
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+DATASET = "wikimedia/wikipedia"
+CONFIG = "20231101.fr"
+API_BASE = "https://datasets-server.huggingface.co"
+
 
 def clean(text: str) -> str:
-    text = text.replace("\x00", " ")
-    text = re.sub(r"\[\d+\]", " ", text)
-    text = re.sub(r"\s+", " ", text)
+    text = text.replace("\\x00", " ")
+    text = re.sub(r"\\[\\d+\\]", " ", text)
+    text = re.sub(r"\\s+", " ", text)
     return text.strip()
+
 
 def split_for(key: str) -> str:
     value = int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16) % 100
     return "test" if value == 0 else ("validation" if value <= 2 else "train")
+
+
+def get_json(endpoint: str, params: dict[str, str | int]) -> dict:
+    url = f"{API_BASE}/{endpoint}?{urlencode(params)}"
+    last_error: Exception | None = None
+    for attempt in range(6):
+        request = Request(
+            url,
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "Seria-French-Corpus-Builder/1.0",
+            },
+        )
+        try:
+            with urlopen(request, timeout=90) as response:
+                payload = response.read()
+            result = json.loads(payload.decode("utf-8"))
+            if not isinstance(result, dict):
+                raise RuntimeError(f"Unexpected JSON response from {endpoint}")
+            if "error" in result:
+                raise RuntimeError(f"Hugging Face {endpoint} API: {result['error']}")
+            return result
+        except HTTPError as exc:
+            last_error = exc
+            if exc.code not in (429, 500, 502, 503, 504):
+                detail = exc.read().decode("utf-8", errors="replace")[:500]
+                raise RuntimeError(
+                    f"Hugging Face {endpoint} API returned HTTP {exc.code}: {detail}"
+                ) from exc
+            retry_after = exc.headers.get("Retry-After")
+            delay = float(retry_after) if retry_after and retry_after.isdigit() else min(2 ** attempt, 30)
+        except (URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            last_error = exc
+            delay = min(2 ** attempt, 30)
+
+        if attempt < 5:
+            print(
+                f"Temporary Dataset Viewer API error ({last_error}); "
+                f"retrying in {delay}s ({attempt + 1}/5)",
+                flush=True,
+            )
+            time.sleep(delay)
+
+    raise RuntimeError(f"Dataset Viewer API failed after retries: {last_error}") from last_error
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -22,68 +86,121 @@ def main() -> None:
     args = parser.parse_args()
     if args.max_articles < 100:
         raise ValueError("--max-articles must be at least 100")
-    try:
-        from datasets import load_dataset
-    except ImportError as exc:
-        raise RuntimeError("Install datasets in the GitHub Actions runner") from exc
 
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
-    handles = {name: (out / f"pretraining-{name}.txt").open("w", encoding="utf-8")
-               for name in ("train", "validation", "test")}
+    handles = {
+        name: (out / f"pretraining-{name}.txt").open("w", encoding="utf-8")
+        for name in ("train", "validation", "test")
+    }
     counts = {name: 0 for name in handles}
     chars = {name: 0 for name in handles}
-    seen = set()
-    stream = None
-    iterator = None
+    seen: set[str] = set()
+
     try:
-        stream = load_dataset("wikimedia/wikipedia", "20231101.fr",
-                              split="train", streaming=True)
-        iterator = iter(stream)
-        for row in iterator:
-            title = str(row.get("title", "")).strip()
-            body = clean(str(row.get("text", "")))
-            if not title or len(body) < args.min_chars:
-                continue
-            key = title.casefold()
-            if key in seen:
-                continue
-            seen.add(key)
-            body = body[:args.max_chars]
-            split = split_for(key)
-            handles[split].write(f"{title}.\n\n{body}\n\n")
-            counts[split] += 1
-            chars[split] += len(body)
-            if sum(counts.values()) >= args.max_articles:
+        split_info = get_json("splits", {"dataset": DATASET})
+        available = split_info.get("splits", [])
+        matching = [
+            item for item in available
+            if item.get("config") == CONFIG and item.get("split") == "train"
+        ]
+        if not matching:
+            configs = sorted({
+                f"{item.get('config')}/{item.get('split')}"
+                for item in available
+            })
+            raise RuntimeError(
+                f"Dataset configuration {CONFIG}/train not available from Dataset Viewer. "
+                f"Available entries: {configs[:30]}"
+            )
+
+        offset = 0
+        total_rows: int | None = None
+        scanned = 0
+        max_rows_to_scan = max(args.max_articles * 10, 30000)
+
+        while sum(counts.values()) < args.max_articles and scanned < max_rows_to_scan:
+            page = get_json(
+                "rows",
+                {
+                    "dataset": DATASET,
+                    "config": CONFIG,
+                    "split": "train",
+                    "offset": offset,
+                    "length": 100,
+                },
+            )
+            if page.get("partial") is True:
+                raise RuntimeError(
+                    "Hugging Face Dataset Viewer marked this split as partial; "
+                    "refusing to silently train on an incomplete slice."
+                )
+            if total_rows is None:
+                total_rows = int(page.get("num_rows_total", 0))
+                print(f"Dataset Viewer reports {total_rows:,} rows.", flush=True)
+
+            rows = page.get("rows", [])
+            if not rows:
+                break
+
+            for item in rows:
+                row = item.get("row", {})
+                title = str(row.get("title") or "").strip()
+                body = clean(str(row.get("text") or ""))
+                scanned += 1
+                if not title or len(body) < args.min_chars:
+                    continue
+
+                key = title.casefold()
+                if key in seen:
+                    continue
+                seen.add(key)
+                body = body[:args.max_chars]
+                split = split_for(key)
+                handles[split].write(f"{title}.\\n\\n{body}\\n\\n")
+                counts[split] += 1
+                chars[split] += len(body)
+                if sum(counts.values()) >= args.max_articles:
+                    break
+
+            offset += len(rows)
+            print(
+                f"Scanned {scanned:,} rows; accepted {sum(counts.values()):,}/"
+                f"{args.max_articles} articles.",
+                flush=True,
+            )
+            if total_rows is not None and offset >= total_rows:
                 break
     finally:
-        close = getattr(iterator, "close", None)
-        if callable(close):
-            close()
         for handle in handles.values():
             handle.flush()
             handle.close()
-        del iterator
-        del stream
-        gc.collect()
 
     if counts["train"] < 100 or counts["validation"] < 2 or counts["test"] < 2:
-        raise RuntimeError(f"Dataset stream produced too few usable articles: {counts}")
+        raise RuntimeError(
+            f"Dataset Viewer produced too few usable articles: {counts} "
+            f"(scanned {scanned:,} rows)"
+        )
+
     manifest = {
-        "dataset": "wikimedia/wikipedia",
-        "configuration": "20231101.fr",
+        "dataset": DATASET,
+        "configuration": CONFIG,
         "license": "CC BY-SA 4.0",
         "source": "https://huggingface.co/datasets/wikimedia/wikipedia",
+        "retrieval": "Hugging Face Dataset Viewer REST API (/splits and paginated /rows)",
         "max_articles": args.max_articles,
+        "rows_scanned": scanned,
         "articles": counts,
         "characters": chars,
         "split": "Stable SHA-256 title split: 97% train, 2% validation, 1% test.",
-        "note": "Text corpus only; downloaded and used only in GitHub Actions, never on the VPS."
+        "note": "Text corpus only; downloaded and used only in GitHub Actions, never on the VPS.",
     }
     (out / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
+        encoding="utf-8",
     )
     print(json.dumps(manifest, ensure_ascii=False), flush=True)
+
 
 if __name__ == "__main__":
     main()
