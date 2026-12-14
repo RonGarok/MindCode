@@ -17,4 +17,4 @@ RewriteRule ^storage(?:/|$) - [F,L]
 RewriteRule ^api/v1/?(.*)$ api.php?route=$1 [QSA,L]
 
 # Frontend routes
-RewriteRule ^(login|register|settings|logout|app|verify-email)/?$ index.php [QSA,L]
+RewriteRule ^(login|register|settings|logout|app|verify-email|verify-login)/?$ index.php [QSA,L]
