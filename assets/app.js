@@ -1,5 +1,27 @@
 (()=> {
   const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const themeSelects = [...document.querySelectorAll('#theme-select')];
+  const applyTheme = value => {
+    const allowed = ['light', 'dark-gray', 'midnight'];
+    const theme = allowed.includes(value) ? value : 'light';
+    if (theme === 'light') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.dataset.theme = theme;
+    themeSelects.forEach(select => { select.value = theme; });
+    try { localStorage.setItem('mindcode-theme', theme); } catch {}
+  };
+  let savedTheme = 'light';
+  try { savedTheme = localStorage.getItem('mindcode-theme') || 'light'; } catch {}
+  applyTheme(savedTheme);
+  themeSelects.forEach(select => select.addEventListener('change', () => applyTheme(select.value)));
+
+  const landingPhrases = [
+    'Un petit projet étudiant qui explore ce que peut devenir un assistant IA, une étape après l’autre.',
+    'Une interface, des idées et beaucoup d’expérimentations : MindCode se construit progressivement.',
+    'Pas une grande structure : simplement un projet personnel pour apprendre en construisant.',
+    'Chaque fonctionnalité commence par une idée, puis passe par des essais, des erreurs et des améliorations.'
+  ];
+  const landingPhrase = document.getElementById('landing-phrase');
+  if (landingPhrase) landingPhrase.textContent = landingPhrases[Math.floor(Math.random() * landingPhrases.length)];
   // Direct PHP endpoint keeps the app functional even when mod_rewrite is unavailable.
   const api = route => '/api.php?route=' + encodeURIComponent(route);
   const note = (el, message, bad = false) => {
@@ -96,6 +118,7 @@
   const profileForm = document.getElementById('profile-form');
   const chat = document.getElementById('chat-form');
   let activeConversationId = null;
+  const tokenUsageButton = document.getElementById('token-usage');
 
   async function apiRequest(route, options = {}) {
     const response = await fetch(api(route), {
@@ -176,6 +199,24 @@
         const payload={message,model:select?.value||''};if(activeConversationId)payload.conversation_id=activeConversationId;
         const data=await apiRequest('chat',{method:'POST',body:JSON.stringify(payload)});
         activeConversationId=Number(data.conversation_id);
+        if (tokenUsageButton) {
+          const usage = data.usage || {};
+          const total = Number(usage.total_tokens);
+          const promptTokens = Number(usage.prompt_tokens);
+          const completionTokens = Number(usage.completion_tokens);
+          tokenUsageButton.hidden = false;
+          if (Number.isFinite(total) && total >= 0) {
+            tokenUsageButton.textContent = total.toLocaleString('fr-FR') + ' tokens';
+            tokenUsageButton.title = 'Cette réponse : ' +
+              (Number.isFinite(promptTokens) ? promptTokens.toLocaleString('fr-FR') + ' tokens en entrée' : 'entrée non détaillée') +
+              ' · ' +
+              (Number.isFinite(completionTokens) ? completionTokens.toLocaleString('fr-FR') + ' tokens en sortie' : 'sortie non détaillée') +
+              ' · ' + total.toLocaleString('fr-FR') + ' au total';
+          } else {
+            tokenUsageButton.textContent = 'Tokens n/d';
+            tokenUsageButton.title = 'Le moteur n’a pas fourni de statistiques d’utilisation pour cette réponse.';
+          }
+        }
         const assistantMessage=document.createElement('div');assistantMessage.className='message assistant-message';const answer=document.createElement('p');answer.textContent=data.message||'Le moteur n’a pas répondu.';assistantMessage.appendChild(answer);messages.appendChild(assistantMessage);
         status.textContent='Réponse de Seria reçue · '+(data.model||select?.value||'modèle')+' · historique sauvegardé sur MindCode';
         await refreshHistory();
