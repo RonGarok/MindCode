@@ -109,7 +109,7 @@ if($route==='conversations') {
     }
     if($method==='POST') {
         $d=data_in();need_csrf($d);$title=trim((string)($d['title']??'Nouvelle discussion'));
-        if($title==='')$title='Nouvelle discussion';$title=mb_substr($title,0,100);
+        if($title==='')$title='Nouvelle discussion';$title=(function_exists('mb_substr')?mb_substr($title,0,100):substr($title,0,100));
         $q=api_db()->prepare('INSERT INTO conversations(user_id,title) VALUES(?,?)');$q->execute([$u['id'],$title]);
         out(['ok'=>true,'conversation_id'=>(int)api_db()->lastInsertId(),'title'=>$title],201);
     }
@@ -139,7 +139,7 @@ if($route==='chat'){
  if($prompt===''||strlen($prompt)>20000)out(['ok'=>false,'error'=>'INVALID_MESSAGE','message'=>'Le message doit contenir entre 1 et 20 000 caractères.'],422);
  if($model!==''&&!in_array($model,array_column(api_models(),'id'),true))out(['ok'=>false,'error'=>'UNKNOWN_MODEL','message'=>'Le modèle demandé n’est pas disponible.'],422);
  $pdo=api_db();
- if($conversationId>0){$q=$pdo->prepare('SELECT id,title FROM conversations WHERE id=? AND user_id=?');$q->execute([$conversationId,$currentUser['id']);$conversation=$q->fetch();if(!$conversation)out(['ok'=>false,'error'=>'CONVERSATION_NOT_FOUND','message'=>'Cette discussion est introuvable.'],404);}
+ if($conversationId>0){$q=$pdo->prepare('SELECT id,title FROM conversations WHERE id=? AND user_id=?');$q->execute([$conversationId,$currentUser['id']]);$conversation=$q->fetch();if(!$conversation)out(['ok'=>false,'error'=>'CONVERSATION_NOT_FOUND','message'=>'Cette discussion est introuvable.'],404);}
  else{$title=mb_substr(preg_replace('/\\s+/u',' ',$prompt)??$prompt,0,64);$q=$pdo->prepare('INSERT INTO conversations(user_id,title) VALUES(?,?)');$q->execute([$currentUser['id'],$title]);$conversationId=(int)$pdo->lastInsertId();}
  $q=$pdo->prepare('INSERT INTO messages(conversation_id,user_id,role,content) VALUES(?,?,?,?)');$q->execute([$conversationId,$currentUser['id'],'user',$prompt]);
  $q=$pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?');$q->execute([$conversationId]);
