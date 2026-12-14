@@ -35,6 +35,9 @@ Le fichier `models.txt` est volontairement vide sur `main` et `web`. Une ligne p
 - GET `/api/v1/auth/me`
 - GET `/api/v1/models`
 - PATCH `/api/v1/account/settings`
+- GET/PATCH `/api/v1/profile`
+- GET/POST `/api/v1/conversations`
+- GET/PATCH/DELETE `/api/v1/conversations/{id}`
 - POST `/api/v1/chat`
 
 Les formulaires et le JavaScript appellent directement `api.php?route=...` pour ne pas dépendre de `mod_rewrite`. Les URLs propres `/api/v1/...` restent disponibles via `.htaccess`. Les réponses de l'API sont au format JSON, y compris les erreurs PHP interceptables. Le chat relaie les prompts vers Seria avec les constantes définies en haut de `api.php`. Le registre est lu depuis `https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt`, avec cache de 60 secondes et repli local.
@@ -50,3 +53,12 @@ Les paramètres de connexion sont regroupés directement en haut de `api.php` :
 Renseigne la clé réelle sur le serveur et le chemin absolu du certificat si nécessaire.
 Le fichier `api.php` doit rester exécuté côté serveur ; ne copie jamais ces valeurs dans le JavaScript ni dans le code HTML.
 Ne publie jamais une vraie clé API sur un dépôt public. Si une clé est publiée, remplace-la.
+
+
+## Profil, mémoire et historique du site
+
+Les données de profil sont stockées dans la table SQLite `user_profiles`. Les conversations et leurs messages sont enregistrés dans `conversations` et `messages`, avec une association stricte au compte connecté. L'interface permet de retrouver, rouvrir, renommer et supprimer une discussion. Les données ne sont pas envoyées vers un service de mémoire tiers : elles restent dans la base configurée par `MINDCODE_DB_PATH`.
+
+Le profil contient notamment le nom préféré, une présentation, les centres d'intérêt, les compétences, les objectifs, le style de réponse, la langue et des consignes personnelles. Le réglage « mémoire de conversation » contrôle l'envoi du profil et des derniers messages comme contexte à Seria. Même lorsque ce réglage est désactivé, le site conserve l'historique pour pouvoir l'afficher ; il n'est simplement pas réinjecté dans le contexte du modèle.
+
+La suppression d'une conversation supprime également ses messages grâce aux clés étrangères SQLite. Prévoir une sauvegarde et une politique de conservation adaptées avant une ouverture publique.
