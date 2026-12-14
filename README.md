@@ -49,7 +49,7 @@ Mots de passe traités par `password_hash()` / `password_verify()`, PDO prépar�
 ## Connexion à Seria
 
 Le serveur lit les variables suivantes :
-- `MINDCODE_MODEL_API_URL` : URL HTTPS de l'API compatible OpenAI. Par défaut, le code utilise l'URL Seria déjà prévue dans ce projet (`https://87.237.53.97:6473/v1/chat/completions`).
+- `MINDCODE_MODEL_API_URL` : URL HTTPS publique de l'API compatible OpenAI, par exemple `https://api.ton-domaine.fr/v1/chat/completions`. Elle doit être joignable depuis l'hébergement web MindCode. Aucun hôte par défaut n'est imposé : configure l'URL réellement exposée par ton serveur Seria.
 - `MINDCODE_MODEL_API_KEY` : clé Bearer réelle attendue par le serveur Seria. **Obligatoire** ; aucune clé n'est intégrée au dépôt.
 - `MINDCODE_MODEL_CAINFO` : chemin absolu du certificat CA si le serveur Seria utilise une autorité privée. Laisser absent si son certificat est publiquement reconnu.
 
