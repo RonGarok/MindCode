@@ -47,6 +47,12 @@ function api_db():PDO {
  if(!in_array('verification_expires_at',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN verification_expires_at INTEGER NULL');
  if(!in_array('verification_sent_at',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN verification_sent_at INTEGER NULL');
  if(!in_array('verification_attempts',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN verification_attempts INTEGER NOT NULL DEFAULT 0');
+ if(!in_array('login_code_hash',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN login_code_hash TEXT NULL');
+ if(!in_array('login_code_expires_at',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN login_code_expires_at INTEGER NULL');
+ if(!in_array('login_code_sent_at',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN login_code_sent_at INTEGER NULL');
+ if(!in_array('login_code_attempts',$names,true))$pdo->exec('ALTER TABLE users ADD COLUMN login_code_attempts INTEGER NOT NULL DEFAULT 0');
+ $pdo->exec('CREATE TABLE IF NOT EXISTS token_usage(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,model TEXT NOT NULL,prompt_tokens INTEGER NOT NULL DEFAULT 0,completion_tokens INTEGER NOT NULL DEFAULT 0,total_tokens INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)');
+ $pdo->exec('CREATE INDEX IF NOT EXISTS idx_token_usage_user ON token_usage(user_id,created_at)');
  mindcode_site_schema($pdo);
  return $pdo;
 }
@@ -68,6 +74,11 @@ function issue_verification(PDO $pdo,int $userId,string $email):bool {
 $route=trim((string)($_GET['route']??''),'/');$method=strtoupper($_SERVER['REQUEST_METHOD']??'GET');
 
 if($route==='models'&&$method==='GET')out(['ok'=>true,'models'=>api_models()]);
+if($route==='usage/stats'&&$method==='GET'){
+ $u=api_user();if(!$u)out(['ok'=>false,'error'=>'UNAUTHENTICATED'],401);
+ $q=api_db()->prepare('SELECT COUNT(*) AS requests,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens FROM token_usage WHERE user_id=?');$q->execute([(int)$u['id']]);
+ out(['ok'=>true,'usage'=>$q->fetch()]);
+}
 if($route==='auth/me'&&$method==='GET'){$u=api_user();if(!$u)out(['ok'=>false,'error'=>'UNAUTHENTICATED'],401);out(['ok'=>true,'user'=>$u]);}
 
 if($route==='auth/register'){
@@ -118,11 +129,50 @@ if($route==='auth/resend-verification'){
 if($route==='auth/login'){
  need_method('POST');$d=data_in();need_csrf($d);$identity=trim((string)($d['identity']??''));$pass=(string)($d['password']??'');
  if($identity===''||$pass==='')out(['ok'=>false,'error'=>'MISSING_FIELDS','message'=>'Renseigne ton identifiant et ton mot de passe.'],422);
- $q=api_db()->prepare('SELECT id,email,password_hash,email_verified FROM users WHERE username=:u OR email=:e LIMIT 1');$q->execute([':u'=>$identity,':e'=>$identity]);$u=$q->fetch();
+ $q=api_db()->prepare('SELECT id,email,password_hash,email_verified,login_code_sent_at FROM users WHERE username=:u OR email=:e LIMIT 1');$q->execute([':u'=>$identity,':e'=>$identity]);$u=$q->fetch();
  if(!$u||!password_verify($pass,$u['password_hash']))out(['ok'=>false,'error'=>'INVALID_CREDENTIALS','message'=>'Identifiants incorrects.'],401);
  if((int)$u['email_verified']!==1){$_SESSION['pending_verification_email']=$u['email'];out(['ok'=>false,'error'=>'EMAIL_NOT_VERIFIED','message'=>'Confirme ton adresse e-mail avant de te connecter.','redirect'=>'/verify-email'],403);}
- if(password_needs_rehash($u['password_hash'],PASSWORD_DEFAULT)){$q=api_db()->prepare('UPDATE users SET password_hash=? WHERE id=?');$q->execute([password_hash($pass,PASSWORD_DEFAULT),$u['id']]);}
- session_regenerate_id(true);$_SESSION['uid']=(int)$u['id'];$_SESSION['csrf']=bin2hex(random_bytes(32));out(['ok'=>true,'message'=>'Connexion réussie.','redirect'=>'/app']);
+ if(!empty($u['login_code_sent_at'])&&(time()-(int)$u['login_code_sent_at'])<60) {
+   $_SESSION['pending_login_user_id']=(int)$u['id'];$_SESSION['pending_login_email']=$u['email'];
+   out(['ok'=>true,'message'=>'Un code de connexion vient déjà d’être envoyé.','redirect'=>'/verify-login']);
+ }
+ $code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);
+ $q=api_db()->prepare('UPDATE users SET login_code_hash=?,login_code_expires_at=?,login_code_sent_at=?,login_code_attempts=0 WHERE id=?');
+ $q->execute([password_hash($code,PASSWORD_DEFAULT),time()+900,time(),$u['id']]);
+ if(!mindcode_send_login_code_email($u['email'],$code)){
+   $q=api_db()->prepare('UPDATE users SET login_code_hash=NULL,login_code_expires_at=NULL,login_code_sent_at=NULL WHERE id=?');$q->execute([$u['id']]);
+   out(['ok'=>false,'error'=>'LOGIN_CODE_DELIVERY_FAILED','message'=>'Impossible d’envoyer le code de connexion. Réessaie plus tard.'],503);
+ }
+ session_regenerate_id(true);unset($_SESSION['uid']);$_SESSION['pending_login_user_id']=(int)$u['id'];$_SESSION['pending_login_email']=$u['email'];$_SESSION['csrf']=bin2hex(random_bytes(32));
+ out(['ok'=>true,'message'=>'Un code de connexion vient d’être envoyé par e-mail.','redirect'=>'/verify-login']);
+}
+if($route==='auth/verify-login'){
+ need_method('POST');$d=data_in();need_csrf($d);
+ $userId=(int)($_SESSION['pending_login_user_id']??0);$email=strtolower(trim((string)($_SESSION['pending_login_email']??'')));
+ $code=trim((string)($d['code']??''));
+ if($userId<1||$email===''||!preg_match('/^[0-9]{6}$/',$code))out(['ok'=>false,'error'=>'INVALID_CODE','message'=>'Saisis le code à six chiffres reçu par e-mail.'],422);
+ $q=api_db()->prepare('SELECT id,email,login_code_hash,login_code_expires_at,login_code_attempts FROM users WHERE id=? AND email=?');$q->execute([$userId,$email]);$u=$q->fetch();
+ if(!$u)out(['ok'=>false,'error'=>'LOGIN_NOT_FOUND','message'=>'Cette demande de connexion n’est plus valide. Recommence.'],404);
+ if((int)$u['login_code_attempts']>=5)out(['ok'=>false,'error'=>'TOO_MANY_ATTEMPTS','message'=>'Trop de tentatives. Recommence la connexion pour recevoir un nouveau code.'],429);
+ if(empty($u['login_code_expires_at'])||(int)$u['login_code_expires_at']<time())out(['ok'=>false,'error'=>'CODE_EXPIRED','message'=>'Ce code a expiré. Recommence la connexion.'],422);
+ $q=api_db()->prepare('UPDATE users SET login_code_attempts=login_code_attempts+1 WHERE id=?');$q->execute([$userId]);
+ if(empty($u['login_code_hash'])||!password_verify($code,$u['login_code_hash']))out(['ok'=>false,'error'=>'INVALID_CODE','message'=>'Code incorrect. Vérifie le message reçu.'],422);
+ $q=api_db()->prepare('UPDATE users SET login_code_hash=NULL,login_code_expires_at=NULL,login_code_sent_at=NULL,login_code_attempts=0 WHERE id=?');$q->execute([$userId]);
+ session_regenerate_id(true);$_SESSION['uid']=$userId;unset($_SESSION['pending_login_user_id'],$_SESSION['pending_login_email']);$_SESSION['csrf']=bin2hex(random_bytes(32));
+ out(['ok'=>true,'message'=>'Connexion confirmée. Bienvenue sur MindCode.','redirect'=>'/app']);
+}
+if($route==='auth/resend-login-code'){
+ need_method('POST');$d=data_in();need_csrf($d);
+ $userId=(int)($_SESSION['pending_login_user_id']??0);$email=strtolower(trim((string)($_SESSION['pending_login_email']??'')));
+ if($userId<1||$email==='')out(['ok'=>false,'error'=>'NO_PENDING_LOGIN','message'=>'Aucune connexion en attente. Recommence la connexion.'],400);
+ $q=api_db()->prepare('SELECT email,login_code_sent_at FROM users WHERE id=? AND email=?');$q->execute([$userId,$email]);$u=$q->fetch();
+ if(!$u)out(['ok'=>false,'error'=>'LOGIN_NOT_FOUND','message'=>'Cette demande de connexion n’est plus valide.'],404);
+ if(!empty($u['login_code_sent_at'])&&(time()-(int)$u['login_code_sent_at'])<60)out(['ok'=>false,'error'=>'RESEND_TOO_SOON','message'=>'Attends une minute avant de demander un autre code.'],429);
+ $code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);
+ $q=api_db()->prepare('UPDATE users SET login_code_hash=?,login_code_expires_at=?,login_code_sent_at=?,login_code_attempts=0 WHERE id=?');
+ $q->execute([password_hash($code,PASSWORD_DEFAULT),time()+900,time(),$userId]);
+ if(!mindcode_send_login_code_email($email,$code))out(['ok'=>false,'error'=>'EMAIL_DELIVERY_FAILED','message'=>'L’envoi du code a échoué. Réessaie plus tard.'],503);
+ out(['ok'=>true,'message'=>'Un nouveau code de connexion vient d’être envoyé.']);
 }
 if($route==='auth/logout'){
  need_method('POST');$d=data_in();need_csrf($d);$_SESSION=[];if(ini_get('session.use_cookies')){$p=session_get_cookie_params();setcookie(session_name(),'', ['expires'=>time()-42000,'path'=>$p['path'],'domain'=>$p['domain'],'secure'=>$p['secure'],'httponly'=>$p['httponly'],'samesite'=>'Lax']);}session_destroy();out(['ok'=>true,'message'=>'Session fermée.','redirect'=>'/']);
@@ -241,6 +291,15 @@ if($route==='chat'){
  if($status<200||$status>=300){$code=(string)($answer['error']??'MODEL_ERROR');$message=(string)($answer['message']??'Le moteur Seria a refusé la requête.');out(['ok'=>false,'error'=>$code,'message'=>$message],$status>=400&&$status<=599?$status:502);}
  $text=(string)($answer['message']??$answer['choices'][0]['message']['content']??'');if($text==='')out(['ok'=>false,'error'=>'MODEL_EMPTY_RESPONSE','message'=>'Seria a renvoyé une réponse vide.'],502);
  $q=$pdo->prepare('INSERT INTO messages(conversation_id,user_id,role,content) VALUES(?,?,?,?)');$q->execute([$conversationId,$currentUser['id'],'assistant',$text]);$q=$pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?');$q->execute([$conversationId]);
- out(['ok'=>true,'message'=>$text,'model'=>(string)($answer['model']??$payload['model']),'conversation_id'=>$conversationId,'usage'=>$answer['usage']??null]);
+ $usage=is_array($answer['usage']??null)?$answer['usage']:[];
+ $promptTokens=max(0,(int)($usage['prompt_tokens']??$usage['input_tokens']??0));
+ $completionTokens=max(0,(int)($usage['completion_tokens']??$usage['output_tokens']??0));
+ $totalTokens=max(0,(int)($usage['total_tokens']??($promptTokens+$completionTokens)));
+ if($totalTokens>0){
+   $q=$pdo->prepare('INSERT INTO token_usage(user_id,model,prompt_tokens,completion_tokens,total_tokens) VALUES(?,?,?,?,?)');
+   $q->execute([(int)$currentUser['id'],(string)($answer['model']??$payload['model']),$promptTokens,$completionTokens,$totalTokens]);
+ }
+ $q=$pdo->prepare('SELECT COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,COALESCE(SUM(completion_tokens),0) AS completion_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens FROM token_usage WHERE user_id=?');$q->execute([(int)$currentUser['id']]);$accountUsage=$q->fetch();
+ out(['ok'=>true,'message'=>$text,'model'=>(string)($answer['model']??$payload['model']),'conversation_id'=>$conversationId,'usage'=>$usage?:null,'account_usage'=>$accountUsage]);
 }
 out(['ok'=>false,'error'=>'NOT_FOUND','message'=>'Route API inconnue.'],404);
