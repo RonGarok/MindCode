@@ -36,7 +36,7 @@ class RMSNorm(nn.Module):
     def forward(self, x):
         x_float = x.float()
         norm = x_float.pow(2).mean(dim=-1, keepdim=True)
-        return (x_float * torch.rsqrt(norm + self.eps)).to(x.dtype) * self.weight
+        return (x_float * torch.rsqrt(norm + self.eps)).to(x.dtype) * self.weight.to(x.dtype)
 
 
 def apply_rope(q, k, theta=10000.0):
