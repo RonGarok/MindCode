@@ -34,48 +34,44 @@ def load_instruction_jsonl(path,tokenizer: SeriaBPETokenizer):
     if len(examples)<2: raise ValueError("At least two non-empty instruction examples are required")
     return examples
 
-def make_instruction_batch(examples,batch_size,seq_len,pad_id,device="cpu",rng=None):
-    """Sample response-focused windows and supervise every visible response token."""
-    if not examples or batch_size<1 or seq_len<2: raise ValueError("Invalid batch arguments")
+def make_instruction_batch_from_examples(selected,seq_len,pad_id,device="cpu",rng=None):
+    """Pack a fixed set of examples and trim padding to the longest sequence in this batch."""
+    if not selected or seq_len<2: raise ValueError("Invalid batch arguments")
     rng=rng or random
-    xs=[]; ys=[]
-    for _ in range(batch_size):
-        prompt,completion=rng.choice(examples)
+    rows=[]
+    for prompt,completion in selected:
         tokens=prompt+completion
         prompt_len=len(prompt)
         completion_len=len(completion)
-
-        # Keep the entire completion whenever it fits. Use the remaining window
-        # for the most recent prompt context instead of randomly dropping the
-        # beginning of short answers.
+        if not prompt or not completion: raise ValueError("Prompt and completion must be non-empty")
         if len(tokens)<=seq_len+1:
             start=0
         elif completion_len<=seq_len:
             start=max(0,prompt_len+completion_len-1-seq_len)
         else:
-            # For long answers, sample a response window while retaining at
-            # least the token immediately before the supervised response span.
             start=rng.randint(prompt_len-1,len(tokens)-seq_len-1)
-
         chunk=tokens[start:start+seq_len+1]
         x=chunk[:-1]
         global_first_target=start+1
-        labels=[
-            token if global_first_target+i>=prompt_len else -100
-            for i,token in enumerate(chunk[1:])
-        ]
-        valid=min(len(x),seq_len)
-        x=x[:seq_len]
-        labels=labels[:seq_len]
-        if valid<seq_len:
-            x += [pad_id]*(seq_len-valid)
-            labels += [-100]*(seq_len-valid)
+        labels=[token if global_first_target+i>=prompt_len else -100 for i,token in enumerate(chunk[1:])]
         if not any(label!=-100 for label in labels):
             raise RuntimeError("Sampler produced no completion labels")
-        xs.append(x); ys.append(labels)
+        rows.append((x,labels))
+    max_len=max(len(x) for x,_ in rows)
+    xs=[]; ys=[]
+    for x,labels in rows:
+        missing=max_len-len(x)
+        xs.append(x+[pad_id]*missing)
+        ys.append(labels+[-100]*missing)
     import torch
     return torch.tensor(xs,dtype=torch.long,device=device),torch.tensor(ys,dtype=torch.long,device=device)
 
+def make_instruction_batch(examples,batch_size,seq_len,pad_id,device="cpu",rng=None):
+    """Sample response-focused windows; dynamically trim batch padding."""
+    if not examples or batch_size<1 or seq_len<2: raise ValueError("Invalid batch arguments")
+    rng=rng or random
+    selected=[rng.choice(examples) for _ in range(batch_size)]
+    return make_instruction_batch_from_examples(selected,seq_len,pad_id,device,rng)
 def load_pretraining_text(path):
     text=Path(path).read_text(encoding="utf-8")
     if len(text.strip())<100: raise ValueError("Pretraining corpus too small; supply substantial licensed text")
