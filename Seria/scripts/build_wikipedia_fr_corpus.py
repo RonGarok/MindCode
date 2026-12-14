@@ -11,6 +11,8 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -19,6 +21,35 @@ from urllib.request import Request, urlopen
 DATASET = "wikimedia/wikipedia"
 CONFIG = "20231101.fr"
 API_BASE = "https://datasets-server.huggingface.co"
+MIN_REQUEST_INTERVAL = 1.25
+_LAST_REQUEST_AT = 0.0
+
+
+def wait_for_request_slot() -> None:
+    global _LAST_REQUEST_AT
+    now = time.monotonic()
+    remaining = MIN_REQUEST_INTERVAL - (now - _LAST_REQUEST_AT)
+    if remaining > 0:
+        time.sleep(remaining)
+    _LAST_REQUEST_AT = time.monotonic()
+
+
+def retry_delay(exc: HTTPError, attempt: int) -> float:
+    header = exc.headers.get("Retry-After", "").strip()
+    if header:
+        try:
+            return max(1.0, min(float(header), 180.0))
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(header)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                return max(1.0, min((retry_at - datetime.now(timezone.utc)).total_seconds(), 180.0))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    if exc.code == 429:
+        return min(30.0 * (2 ** attempt), 180.0)
+    return min(2.0 ** attempt, 30.0)
 
 
 def clean(text: str) -> str:
@@ -36,12 +67,14 @@ def split_for(key: str) -> str:
 def get_json(endpoint: str, params: dict[str, str | int]) -> dict:
     url = f"{API_BASE}/{endpoint}?{urlencode(params)}"
     last_error: Exception | None = None
-    for attempt in range(6):
+    attempts = 8
+    for attempt in range(attempts):
+        wait_for_request_slot()
         request = Request(
             url,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "Seria-French-Corpus-Builder/1.0",
+                "User-Agent": "Seria-French-Corpus-Builder/1.1",
             },
         )
         try:
@@ -60,22 +93,22 @@ def get_json(endpoint: str, params: dict[str, str | int]) -> dict:
                 raise RuntimeError(
                     f"Hugging Face {endpoint} API returned HTTP {exc.code}: {detail}"
                 ) from exc
-            retry_after = exc.headers.get("Retry-After")
-            delay = float(retry_after) if retry_after and retry_after.isdigit() else min(2 ** attempt, 30)
+            delay = retry_delay(exc, attempt)
         except (URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             last_error = exc
-            delay = min(2 ** attempt, 30)
+            delay = min(2 ** attempt, 30.0)
 
-        if attempt < 5:
+        if attempt + 1 < attempts:
             print(
                 f"Temporary Dataset Viewer API error ({last_error}); "
-                f"retrying in {delay}s ({attempt + 1}/5)",
+                f"waiting {delay:.0f}s before retry {attempt + 2}/{attempts}.",
                 flush=True,
             )
             time.sleep(delay)
 
-    raise RuntimeError(f"Dataset Viewer API failed after retries: {last_error}") from last_error
-
+    raise RuntimeError(
+        f"Dataset Viewer API failed after {attempts} attempts: {last_error}"
+    ) from last_error
 
 def main() -> None:
     parser = argparse.ArgumentParser()
