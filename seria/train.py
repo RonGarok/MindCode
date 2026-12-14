@@ -60,6 +60,7 @@ def main():
     ap.add_argument("--phase",choices=["pretrain","sft"],default="pretrain")
     ap.add_argument("--max-steps",type=int,default=None)
     ap.add_argument("--resume",default=None)
+    ap.add_argument("--init-from",default=None,help="Charge uniquement les poids d’un checkpoint existant.")
     args=ap.parse_args()
     cfg=yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     seed_all(cfg["training"]["seed"])
@@ -97,6 +98,10 @@ def main():
     scaler=torch.amp.GradScaler("cuda",enabled=(device.type=="cuda" and tc["fp16"]))
     amp=(device.type=="cuda" and tc["fp16"])
     start=0
+    if args.init_from:
+        initial=torch.load(args.init_from,map_location=device,weights_only=False)
+        model.load_state_dict(initial["model"])
+        print(f"Poids initialisés depuis {args.init_from}")
     if args.resume:
         start=load_checkpoint(args.resume,model,optimizer,scheduler,scaler,device)
         print(f"Reprise depuis l'étape {start}")
