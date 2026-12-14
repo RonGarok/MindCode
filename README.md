@@ -85,7 +85,7 @@ Configuration compatible avec un hébergement mutualisé sans terminal (comme In
 3. Crée un secret client et ajoute les autorisations déléguées Microsoft Graph `Mail.Send`, `User.Read` et `offline_access`. Accorde le consentement demandé.
 4. Dans le gestionnaire de fichiers InfinityFree, copie `mail-config.example.php` vers `mail-config.php`, puis renseigne `client_id`, `client_secret` et une longue valeur privée pour `setup_key`. Ne partage jamais ce fichier et ne le pousse jamais dans Git.
 5. Ouvre `https://TON-DOMAINE/mail-setup.php`, saisis la clé privée et connecte-toi avec **mindcode.ai@outlook.com**. La page vérifie l'identité de la boîte avant d'enregistrer le refresh token dans `storage/mindcode-mail-token.json`.
-6. Une fois la page confirmée, supprime `mail-setup.php` et `mail-config.php` du site avec le gestionnaire de fichiers. Le jeton demeure dans le dossier `storage`, bloqué par `.htaccess`.
+6. Une fois la page confirmée, supprime uniquement `mail-setup.php` avec le gestionnaire de fichiers. **Conserve `mail-config.php`** : MindCode en a besoin pour renouveler les jetons ; son accès HTTP direct est bloqué par `.htaccess`. Le jeton demeure dans le dossier `storage`, bloqué par `.htaccess`.
 
 Le code renouvelle ensuite automatiquement le jeton Microsoft et conserve les jetons de remplacement. L'extension PHP cURL et l'écriture PHP dans `storage/` sont nécessaires. Le secret client et le refresh token ne doivent jamais être copiés dans le navigateur, dans le JavaScript ou dans GitHub.
 
