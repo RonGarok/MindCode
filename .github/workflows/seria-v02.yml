@@ -21,15 +21,15 @@ on:
       max_articles:
         description: 'Nombre maximal d articles français Wikimedia'
         required: true
-        default: '3000'
+        default: '10000'
       pretrain_steps:
         description: 'Pas de pré-entraînement du modèle Seria depuis zéro'
         required: true
-        default: '10000'
+        default: '20000'
       finetune_steps:
         description: 'Pas de réglage instruction'
         required: true
-        default: '1500'
+        default: '3000'
 permissions:
   contents: read
 jobs:
@@ -55,10 +55,12 @@ jobs:
         run: python scripts/build_french_corpus.py --output data/fr
       - name: Expand original French language and conversation data
         run: python scripts/augment_french_corpus.py --output data/fr
+      - name: Build original multi-turn French conversation corpus
+        run: python scripts/build_conversation_corpus.py --output data/fr/expanded
       - name: Download French text corpus (no model weights)
         env:
           HF_HUB_DISABLE_XET: '1'
-          MAX_ARTICLES: ${{ github.event.inputs.max_articles || '3000' }}
+          MAX_ARTICLES: ${{ github.event.inputs.max_articles || '10000' }}
         run: python scripts/build_wikipedia_fr_corpus.py --output data/fr/wikipedia --max-articles "$MAX_ARTICLES"
       - name: Assemble isolated train, validation and test corpora
         run: |
@@ -66,6 +68,9 @@ jobs:
           cat data/fr/expanded/pretraining-train.txt data/fr/wikipedia/pretraining-train.txt > artifacts/pretraining-train.txt
           cat data/fr/expanded/pretraining-validation.txt data/fr/wikipedia/pretraining-validation.txt > artifacts/pretraining-validation.txt
           cat data/fr/expanded/pretraining-test.txt data/fr/wikipedia/pretraining-test.txt > artifacts/pretraining-test.txt
+          cat data/fr/expanded/instructions-train.jsonl data/fr/expanded/instructions-conversation-train.jsonl > artifacts/instructions-train.jsonl
+          cat data/fr/expanded/instructions-validation.jsonl data/fr/expanded/instructions-conversation-validation.jsonl > artifacts/instructions-validation.jsonl
+          cat data/fr/expanded/instructions-test.jsonl data/fr/expanded/instructions-conversation-test.jsonl > artifacts/instructions-test.jsonl
       - name: Verify append-only knowledge seeding
         run: |
           python -m seria.v02.memory_seed --db /tmp/seria-knowledge-ci.sqlite --seed data/fr/knowledge-seed.json
@@ -77,12 +82,12 @@ jobs:
         env:
           STEPS: ${{ github.event.inputs.pretrain_steps || '10000' }}
         run: |
-          python -m seria.v02.train pretrain --input artifacts/pretraining-train.txt --validation-input artifacts/pretraining-validation.txt --tokenizer artifacts/seria-bpe.json --steps "$STEPS" --batch-size 2 --seq-len 256 --eval-interval 500 --eval-batches 8 --cpu-threads 2 --output artifacts/seria-v02-pretrain.pt
+          python -m seria.v02.train pretrain --input artifacts/pretraining-train.txt --validation-input artifacts/pretraining-validation.txt --tokenizer artifacts/seria-bpe.json --steps "$STEPS" --batch-size 2 --seq-len 384 --eval-interval 1000 --eval-batches 12 --cpu-threads 2 --output artifacts/seria-v02-pretrain.pt
       - name: Tune Seria response format on original French instructions
         env:
           STEPS: ${{ github.event.inputs.finetune_steps || '1500' }}
         run: |
-          python -m seria.v02.train finetune --input data/fr/expanded/instructions-train.jsonl --validation-input data/fr/expanded/instructions-validation.jsonl --tokenizer artifacts/seria-bpe.json --init artifacts/seria-v02-pretrain.pt --steps "$STEPS" --batch-size 2 --seq-len 256 --eval-interval 100 --eval-batches 8 --cpu-threads 2 --output artifacts/seria-v02-fr.pt
+          python -m seria.v02.train finetune --input artifacts/instructions-train.jsonl --validation-input artifacts/instructions-validation.jsonl --tokenizer artifacts/seria-bpe.json --init artifacts/seria-v02-pretrain.pt --steps "$STEPS" --batch-size 4 --seq-len 384 --lr 0.00005 --eval-interval 100 --eval-batches 12 --cpu-threads 2 --output artifacts/seria-v02-fr.pt
       - name: Evaluate French generations
         env:
           PYTHONPATH: .
@@ -91,8 +96,9 @@ jobs:
         run: |
           cp data/fr/manifest.json artifacts/corpus-manifest.json
           cp data/fr/expanded/language-extension-manifest.json artifacts/language-extension-manifest.json
+          cp data/fr/expanded/conversation-manifest.json artifacts/conversation-manifest.json
           cp data/fr/wikipedia/manifest.json artifacts/wikipedia-corpus-manifest.json
-          cp data/fr/expanded/instructions-test.jsonl artifacts/heldout-instructions-test.jsonl
+          cp artifacts/instructions-test.jsonl artifacts/heldout-instructions-test.jsonl
           cp artifacts/pretraining-test.txt artifacts/heldout-pretraining-test.txt
       - uses: actions/upload-artifact@v4
         with:
