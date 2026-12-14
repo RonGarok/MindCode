@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * MindCode transactional email delivery through Mailjet Send API v3.1.
+ * MindCode transactional email delivery through the Brevo API.
  * Secrets are read from environment variables or private mail-config.php.
  */
 function mindcode_mail_config(): array {
@@ -14,49 +14,54 @@ function mindcode_mail_config(): array {
     return $config;
 }
 
-function mindcode_mailjet_send(string $recipient, string $subject, string $text, string $html): bool {
+function mindcode_brevo_send(string $recipient, string $subject, string $text, string $html): bool {
     if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
-        error_log('MindCode Mailjet: invalid recipient address.');
+        error_log('MindCode Brevo: invalid recipient address.');
         return false;
     }
     if (!function_exists('curl_init')) {
-        error_log('MindCode Mailjet: PHP cURL extension is unavailable.');
+        error_log('MindCode Brevo: PHP cURL extension is unavailable.');
         return false;
     }
 
     $config = mindcode_mail_config();
-    $apiKey = trim((string)(getenv('MINDCODE_MAILJET_API_KEY') ?: ($config['mailjet_api_key'] ?? '')));
-    $apiSecret = trim((string)(getenv('MINDCODE_MAILJET_SECRET_KEY') ?: ($config['mailjet_secret_key'] ?? '')));
+    $apiKey = trim((string)(getenv('MINDCODE_BREVO_API_KEY') ?: ($config['brevo_api_key'] ?? '')));
     $sender = trim((string)(getenv('MINDCODE_MAIL_FROM') ?: ($config['sender'] ?? 'mindcode.ai@outlook.com')));
     $senderName = trim((string)(getenv('MINDCODE_MAIL_FROM_NAME') ?: ($config['sender_name'] ?? 'MindCode')));
     $replyTo = trim((string)(getenv('MINDCODE_MAIL_REPLY_TO') ?: ($config['reply_to'] ?? 'mindcode.ai@outlook.com')));
 
-    if ($apiKey === '' || $apiSecret === '') {
-        error_log('MindCode Mailjet: API credentials are not configured.');
+    if ($apiKey === '') {
+        error_log('MindCode Brevo: API key is not configured.');
         return false;
     }
     if (!filter_var($sender, FILTER_VALIDATE_EMAIL) || !filter_var($replyTo, FILTER_VALIDATE_EMAIL)) {
-        error_log('MindCode Mailjet: sender or Reply-To address is invalid.');
+        error_log('MindCode Brevo: sender or Reply-To address is invalid.');
         return false;
     }
 
-    $payload = ['Messages' => [[
-        'From' => ['Email' => $sender, 'Name' => ($senderName !== '' ? $senderName : 'MindCode')],
-        'ReplyTo' => ['Email' => $replyTo, 'Name' => 'MindCode'],
-        'To' => [['Email' => $recipient]],
-        'Subject' => $subject,
-        'TextPart' => $text,
-        'HTMLPart' => $html,
-        'CustomID' => 'MindCodeTransactional'
-    ]]];
+    $payload = [
+        'sender' => [
+            'email' => $sender,
+            'name' => ($senderName !== '' ? $senderName : 'MindCode')
+        ],
+        'to' => [['email' => $recipient]],
+        'replyTo' => [
+            'email' => $replyTo,
+            'name' => ($senderName !== '' ? $senderName : 'MindCode')
+        ],
+        'subject' => $subject,
+        'textContent' => $text,
+        'htmlContent' => $html,
+        'tags' => ['mindcode-transactional']
+    ];
 
     $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (!is_string($json)) {
-        error_log('MindCode Mailjet: could not encode message payload.');
+        error_log('MindCode Brevo: could not encode message payload.');
         return false;
     }
 
-    $ch = curl_init('https://api.mailjet.com/v3.1/send');
+    $ch = curl_init('https://api.brevo.com/v3/smtp/email');
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => $json,
@@ -66,9 +71,11 @@ function mindcode_mailjet_send(string $recipient, string $subject, string $text,
         CURLOPT_FOLLOWLOCATION => false,
         CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_SSL_VERIFYHOST => 2,
-        CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
-        CURLOPT_USERPWD => $apiKey . ':' . $apiSecret,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json']
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'Accept: application/json',
+            'api-key: ' . $apiKey
+        ]
     ]);
 
     $raw = curl_exec($ch);
@@ -77,16 +84,19 @@ function mindcode_mailjet_send(string $recipient, string $subject, string $text,
     curl_close($ch);
 
     if (!is_string($raw)) {
-        error_log('MindCode Mailjet: request failed (' . ($curlError !== '' ? 'cURL error' : 'no response') . ').');
+        error_log('MindCode Brevo: request failed (' . ($curlError !== '' ? 'cURL error' : 'no response') . ').');
+        return false;
+    }
+
+    if ($status !== 201 && $status !== 200) {
+        // Do not write the API key, email body, or raw provider response to logs.
+        error_log('MindCode Brevo: send failed HTTP ' . $status . '.');
         return false;
     }
 
     $response = json_decode($raw, true);
-    $messageStatus = is_array($response) ? (string)($response['Messages'][0]['Status'] ?? '') : '';
-    if ($status !== 200 || strtolower($messageStatus) !== 'success') {
-        $errorCode = is_array($response) ? (string)($response['Messages'][0]['Errors'][0]['ErrorCode'] ?? '') : '';
-        $errorCode = preg_replace('/[^A-Za-z0-9_-]/', '', $errorCode);
-        error_log('MindCode Mailjet: send failed HTTP ' . $status . ($errorCode !== '' ? ' code ' . $errorCode : '') . '.');
+    if (!is_array($response) || empty($response['messageId'])) {
+        error_log('MindCode Brevo: provider returned an unexpected success response.');
         return false;
     }
     return true;
@@ -108,7 +118,7 @@ function mindcode_send_verification_email(string $recipient, string $code): bool
         . "Utilise ce code pour confirmer ton adresse et activer ton compte MindCode :\n\n"
         . $code . "\n\nCe code expire dans 15 minutes. Si tu n’es pas à l’origine de cette demande, ignore ce message.\n";
 
-    return mindcode_mailjet_send($recipient, 'Ton code de vérification MindCode', $text, $html);
+    return mindcode_brevo_send($recipient, 'Ton code de vérification MindCode', $text, $html);
 }
 
 /**
@@ -127,5 +137,5 @@ function mindcode_send_login_code_email(string $recipient, string $code): bool {
         . '</body></html>';
     $text = "MindCode\n\nCode de connexion\nUtilise ce code pour confirmer ta connexion :\n\n"
         . $code . "\n\nCe code expire dans 15 minutes. Si tu n’es pas à l’origine de cette connexion, ignore ce message.\n";
-    return mindcode_mailjet_send($recipient, 'Ton code de connexion MindCode', $text, $html);
+    return mindcode_brevo_send($recipient, 'Ton code de connexion MindCode', $text, $html);
 }
