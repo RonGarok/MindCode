@@ -24,7 +24,7 @@ set +a
 
 CHECKPOINT_REL="${SERIA_V02_CHECKPOINT:-checkpoints/seria-v02-fr.pt}"
 TOKENIZER_REL="${SERIA_V02_TOKENIZER:-tokenizers/seria-bpe.json}"
-BRANCH="${SERIA_IMPORT_BRANCH:-seria-v02-language-quality}"
+BRANCH="${SERIA_IMPORT_BRANCH:-seria-from-scratch}"
 
 case "$CHECKPOINT_REL$TOKENIZER_REL" in
   *..*) echo "ERROR: Les chemins du modèle ne doivent pas contenir '..'." >&2; exit 1 ;;
