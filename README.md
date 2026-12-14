@@ -70,6 +70,7 @@ drive.mount('/content/drive')
 !python -m seria.train --config configs/seria.yaml --phase pretrain
 !python -m seria.train --config configs/seria.yaml --phase sft --init-from /content/drive/MyDrive/Seria/checkpoints/seria-pretrain-final.pt
 !python -m seria.evaluate --config configs/seria.yaml --split test
+!python -m seria.generate --config configs/seria.yaml --checkpoint /content/drive/MyDrive/Seria/checkpoints/seria-sft-final.pt --prompt "Écris une fonction Python qui trie une liste."
 ```
 
 Les checkpoints sont écrits dans `/content/drive/MyDrive/Seria/checkpoints` grâce à la configuration. Ne les laisse pas uniquement dans le disque temporaire Colab.
