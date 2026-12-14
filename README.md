@@ -23,7 +23,7 @@ Puis ouvrir `http://localhost:8000`. **Ne lance pas seulement `php -S localhost:
 
 Pour Apache, utiliser simplement les règles de `.htaccess`.
 
-La variable d'environnement `MINDCODE_DB_PATH` permet de placer la base SQLite hors de la racine publique. La configuration de connexion à Seria se fait par variables d'environnement sur le serveur, pas en modifiant le code source.
+La variable d'environnement `MINDCODE_DB_PATH` permet de placer la base SQLite hors de la racine publique. Sur un hébergement mutualisé sans variables d'environnement, les paramètres privés Seria et Microsoft Graph peuvent être renseignés dans `mail-config.php`, créé à partir du modèle `mail-config.example.php` et conservé uniquement sur l'hébergement.
 
 ## Registre de modèles
 Le fichier `models.txt` contient au minimum `seria|Seria` afin que le site garde un modèle sélectionnable même si GitHub est momentanément inaccessible. Une ligne par modèle, au format `identifiant` ou `identifiant|Nom affiché`. Les lignes vides et commentaires commençant par # sont ignorés. Le registre distant de la branche `model` est utilisé avec cache ; le fichier local sert de repli.
@@ -53,7 +53,7 @@ Le serveur lit les variables suivantes :
 - `MINDCODE_MODEL_API_KEY` : clé Bearer réelle attendue par le serveur Seria. **Obligatoire** ; aucune clé n'est intégrée au dépôt.
 - `MINDCODE_MODEL_CAINFO` : chemin absolu du certificat CA si le serveur Seria utilise une autorité privée. Laisser absent si son certificat est publiquement reconnu.
 
-Le contrôle TLS reste activé : ne le désactive pas pour contourner une erreur de certificat. Le fichier `api.php` reste exécuté côté serveur ; ne copie jamais ces valeurs dans le JavaScript, le HTML ou Git. Configure ces variables dans l'environnement PHP (PHP-FPM/Apache ou panneau d'hébergement).
+Le contrôle TLS reste activé : ne le désactive pas pour contourner une erreur de certificat. Le fichier `api.php` reste exécuté côté serveur ; ne copie jamais ces valeurs dans le JavaScript, le HTML ou Git. Sur InfinityFree, renseigne `model_api_url` et `model_api_key` dans le fichier privé `mail-config.php` (modèle `mail-config.example.php`). Ne publie jamais ce fichier : il contient la clé privée Seria.
 
 
 ## Profil, mémoire et historique du site
