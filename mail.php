@@ -17,7 +17,7 @@ function mindcode_graph_token(): ?string {
         'client_id' => $clientId,
         'grant_type' => 'refresh_token',
         'refresh_token' => $refreshToken,
-        'scope' => 'https://graph.microsoft.com/Mail.Send offline_access'
+        'scope' => 'https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/User.Read offline_access'
     ];
     if ($clientSecret !== '') $fields['client_secret'] = $clientSecret;
     $tenant = trim((string)getenv('MINDCODE_MAIL_TENANT')) ?: 'consumers';
