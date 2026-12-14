@@ -34,6 +34,14 @@ class V02Tests(unittest.TestCase):
         x,y=make_instruction_batch(examples,2,64,self.tok.pad_token_id,rng=random.Random(3))
         self.assertEqual(tuple(x.shape),(2,64)); self.assertEqual(tuple(y.shape),(2,64))
         self.assertTrue(torch.any(y!=-100))
+    def test_short_completion_is_supervised_from_first_to_last_token(self):
+        prompt=self.tok.encode("### USER\nQuestion ?\n### ASSISTANT\n",add_bos=True)
+        completion=self.tok.encode("Réponse complète.",add_eos=True)
+        _,labels=make_instruction_batch(
+            [(prompt,completion)],1,128,self.tok.pad_token_id,rng=random.Random(7)
+        )
+        supervised=[int(token) for token in labels[0].tolist() if int(token)!=-100]
+        self.assertEqual(supervised,completion)
     def test_model_forward_and_generate(self):
         cfg=ModelConfig(vocab_size=self.tok.vocab_size,d_model=32,n_heads=4,n_layers=2,d_ff=64,max_seq_len=64,
             bos_token_id=self.tok.bos_token_id,eos_token_id=self.tok.eos_token_id,pad_token_id=self.tok.pad_token_id)
@@ -59,6 +67,23 @@ class V02Tests(unittest.TestCase):
         self.assertEqual(result["answer"],"Réponse test.")
         self.assertEqual(result["sources"][0]["url"],"https://docs.example/test")
         self.assertIn("https://docs.example/test",runner.prompt)
+    def test_research_assistant_includes_previous_turns(self):
+        class FakeRunner:
+            def generate(self,prompt,**kwargs):
+                self.prompt=prompt
+                return "Réponse avec contexte."
+        class EmptyStore:
+            def search(self,question,limit=4): return []
+        runner=FakeRunner()
+        assistant=SeriaResearchAssistant(runner,EmptyStore())
+        assistant.ask(
+            "Et toi ?",
+            web_search=False,
+            history=[("user","Comment vas-tu ?"),("assistant","Je vais bien.")],
+        )
+        self.assertIn("### USER\nComment vas-tu ?",runner.prompt)
+        self.assertIn("### ASSISTANT\nJe vais bien.",runner.prompt)
+        self.assertTrue(runner.prompt.endswith("### USER\nEt toi ?\n### ASSISTANT\n"))
     def test_invalid_config(self):
         with self.assertRaises(ValueError): ModelConfig(d_model=30,n_heads=4).validate()
 
