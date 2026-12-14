@@ -85,7 +85,9 @@ Variables d'environnement à configurer sur le serveur :
 - `MINDCODE_MAIL_CLIENT_SECRET` : secret si l'application enregistrée en utilise un ; sinon laisser absent.
 - `MINDCODE_MAIL_TENANT=consumers` pour un compte Outlook.com personnel.
 
-L'application Microsoft doit prendre en charge les comptes Microsoft personnels et disposer de l'autorisation déléguée `Mail.Send` ainsi que de `offline_access`. L'adresse associée au jeton OAuth est contrôlée avant chaque envoi ; elle doit correspondre à `mindcode.ai@outlook.com`. L'extension PHP cURL est nécessaire. Ne jamais placer le client secret ou le refresh token dans Git, le HTML ou le JavaScript.
+L'application Microsoft doit prendre en charge les comptes Microsoft personnels et disposer des autorisations déléguées `Mail.Send`, `User.Read` et `offline_access`. Active le flux d'appareil/public client dans l'enregistrement de l'application. L'adresse associée au jeton OAuth est contrôlée avant chaque envoi ; elle doit correspondre à `mindcode.ai@outlook.com`. L'extension PHP cURL est nécessaire. Ne jamais placer le client secret ou le refresh token dans Git, le HTML ou le JavaScript.
+
+Pour obtenir le jeton sans l'écrire dans le code, configure d'abord `MINDCODE_MAIL_CLIENT_ID` dans ton environnement, puis lance depuis un terminal de confiance : `php mail-oauth-setup.php`. Suis l'instruction affichée par Microsoft en te connectant avec la boîte `mindcode.ai@outlook.com`. Le script affiche ensuite la variable `MINDCODE_MAIL_REFRESH_TOKEN` à configurer côté serveur. Le script est limité à la ligne de commande et renvoie une 404 s'il est appelé depuis le web. Si l'autorisation est révoquée ou expire, il faudra refaire cette étape.
 
 **Important :** le code de vérification est intégré, mais l'envoi réel ne fonctionnera pas tant que l'application Microsoft et les variables d'environnement ci-dessus ne seront pas configurées sur l'hébergement.
 
