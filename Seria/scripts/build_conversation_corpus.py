@@ -79,6 +79,31 @@ def to_jsonl(dialogues):
         rows.append(json.dumps({"messages": messages}, ensure_ascii=False))
     return "\n".join(rows) + ("\n" if rows else "")
 
+
+def build_prompt_variants(path: Path) -> str:
+    """Create modest wording variations within the source split only."""
+    rows = []
+    prefixes = (
+        "Réponds clairement à cette question :\n",
+        "Aide-moi à comprendre ce point :\n",
+    )
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        obj = json.loads(line)
+        prompt = obj.get("prompt")
+        completion = obj.get("completion")
+        if not isinstance(prompt, str) or not isinstance(completion, str):
+            continue
+        marker = "### USER\n"
+        if marker not in prompt:
+            continue
+        for prefix in prefixes:
+            variant = dict(obj)
+            variant["prompt"] = prompt.replace(marker, marker + prefix, 1)
+            rows.append(json.dumps(variant, ensure_ascii=False))
+    return "\n".join(rows) + ("\n" if rows else "")
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="data/fr/expanded")
@@ -87,7 +112,16 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     splits = {"train": TRAIN, "validation": VALIDATION, "test": TEST}
     counts = {}
+    variant_counts = {}
     for split, dialogues in splits.items():
+        source = out / f"instructions-{split}.jsonl"
+        if not source.is_file():
+            raise FileNotFoundError(f"Missing instruction split: {source}")
+        variants = build_prompt_variants(source)
+        (out / f"instructions-variants-{split}.jsonl").write_text(
+            variants, encoding="utf-8"
+        )
+        variant_counts[split] = len([line for line in variants.splitlines() if line.strip()])
         (out / f"instructions-conversation-{split}.jsonl").write_text(
             to_jsonl(dialogues), encoding="utf-8"
         )
@@ -98,6 +132,7 @@ def main():
         "license": "CC0-1.0",
         "authorship": "Original conversations authored for this repository.",
         "examples": counts,
+        "prompt_variants": variant_counts,
     }
     (out / "conversation-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
