@@ -40,6 +40,7 @@ Le fichier `models.txt` contient au minimum `seria|Seria` afin que le site garde
 - GET/POST `/api/v1/conversations`
 - GET/PATCH/DELETE `/api/v1/conversations/{id}`
 - POST `/api/v1/chat`
+- GET `/api/v1/usage/stats` (consommation cumulée de tokens du compte)
 
 Les formulaires et le JavaScript appellent directement `api.php?route=...` pour ne pas dépendre de `mod_rewrite`. Les URLs propres `/api/v1/...` restent disponibles via `.htaccess`. Les réponses de l'API sont au format JSON, y compris les erreurs PHP interceptables. Le chat relaie les prompts vers Seria avec les variables d'environnement décrites ci-dessous. Le registre est lu depuis `https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt`, avec cache de 60 secondes et repli local.
 
