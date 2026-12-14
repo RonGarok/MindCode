@@ -23,10 +23,10 @@ Puis ouvrir `http://localhost:8000`. **Ne lance pas seulement `php -S localhost:
 
 Pour Apache, utiliser simplement les règles de `.htaccess`.
 
-La variable d'environnement `MINDCODE_DB_PATH` permet de placer la base SQLite hors de la racine publique. La configuration de connexion à Seria se trouve en haut de `api.php`.
+La variable d'environnement `MINDCODE_DB_PATH` permet de placer la base SQLite hors de la racine publique. La configuration de connexion à Seria se fait par variables d'environnement sur le serveur, pas en modifiant le code source.
 
 ## Registre de modèles
-Le fichier `models.txt` est volontairement vide sur `main` et `web`. Une ligne par modèle, au format `identifiant` ou `identifiant|Nom affiché`. Les lignes vides et commentaires commençant par # sont ignorés. Aucun modèle n'est sélectionnable tant que le fichier est vide.
+Le fichier `models.txt` contient au minimum `seria|Seria` afin que le site garde un modèle sélectionnable même si GitHub est momentanément inaccessible. Une ligne par modèle, au format `identifiant` ou `identifiant|Nom affiché`. Les lignes vides et commentaires commençant par # sont ignorés. Le registre distant de la branche `model` est utilisé avec cache ; le fichier local sert de repli.
 
 ## API
 - POST `/api/v1/auth/register`
@@ -40,7 +40,7 @@ Le fichier `models.txt` est volontairement vide sur `main` et `web`. Une ligne p
 - GET/PATCH/DELETE `/api/v1/conversations/{id}`
 - POST `/api/v1/chat`
 
-Les formulaires et le JavaScript appellent directement `api.php?route=...` pour ne pas dépendre de `mod_rewrite`. Les URLs propres `/api/v1/...` restent disponibles via `.htaccess`. Les réponses de l'API sont au format JSON, y compris les erreurs PHP interceptables. Le chat relaie les prompts vers Seria avec les constantes définies en haut de `api.php`. Le registre est lu depuis `https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt`, avec cache de 60 secondes et repli local.
+Les formulaires et le JavaScript appellent directement `api.php?route=...` pour ne pas dépendre de `mod_rewrite`. Les URLs propres `/api/v1/...` restent disponibles via `.htaccess`. Les réponses de l'API sont au format JSON, y compris les erreurs PHP interceptables. Le chat relaie les prompts vers Seria avec les variables d'environnement décrites ci-dessous. Le registre est lu depuis `https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt`, avec cache de 60 secondes et repli local.
 
 ## Sécurité et limites connues
 Mots de passe traités par `password_hash()` / `password_verify()`, PDO préparé, validation serveur, jetons CSRF, session régénérée après connexion et cookie HttpOnly/SameSite. Avant toute ouverture publique, ajouter vérification d'e-mail, récupération de mot de passe, limitation de débit, journalisation, tests de sécurité et stockage DB hors webroot.
@@ -48,11 +48,12 @@ Mots de passe traités par `password_hash()` / `password_verify()`, PDO prépar�
 
 ## Connexion à Seria
 
-Les paramètres de connexion sont regroupés directement en haut de `api.php` :
-`MINDCODE_MODEL_API_URL`, `MINDCODE_MODEL_API_KEY` et `MINDCODE_MODEL_CAINFO`.
-Renseigne la clé réelle sur le serveur et le chemin absolu du certificat si nécessaire.
-Le fichier `api.php` doit rester exécuté côté serveur ; ne copie jamais ces valeurs dans le JavaScript ni dans le code HTML.
-Ne publie jamais une vraie clé API sur un dépôt public. Si une clé est publiée, remplace-la.
+Le serveur lit les variables suivantes :
+- `MINDCODE_MODEL_API_URL` : URL HTTPS de l'API compatible OpenAI. Par défaut, le code utilise l'URL Seria déjà prévue dans ce projet (`https://87.237.53.97:6473/v1/chat/completions`).
+- `MINDCODE_MODEL_API_KEY` : clé Bearer réelle attendue par le serveur Seria. **Obligatoire** ; aucune clé n'est intégrée au dépôt.
+- `MINDCODE_MODEL_CAINFO` : chemin absolu du certificat CA si le serveur Seria utilise une autorité privée. Laisser absent si son certificat est publiquement reconnu.
+
+Le contrôle TLS reste activé : ne le désactive pas pour contourner une erreur de certificat. Le fichier `api.php` reste exécuté côté serveur ; ne copie jamais ces valeurs dans le JavaScript, le HTML ou Git. Configure ces variables dans l'environnement PHP (PHP-FPM/Apache ou panneau d'hébergement).
 
 
 ## Profil, mémoire et historique du site
@@ -81,16 +82,45 @@ Variables d'environnement à configurer sur le serveur :
 
 - `MINDCODE_MAIL_FROM=mindcode.ai@outlook.com`
 - `MINDCODE_MAIL_CLIENT_ID` : identifiant de l'application Microsoft.
-- `MINDCODE_MAIL_REFRESH_TOKEN` : jeton de renouvellement OAuth2 autorisé pour Microsoft Graph Mail.Send.
+- `MINDCODE_MAIL_TOKEN_FILE` : chemin absolu d'un fichier privé contenant le refresh token, à placer **hors de la racine publique du site** (recommandé).
+- `MINDCODE_MAIL_REFRESH_TOKEN` : alternative si aucun fichier privé n'est utilisé.
 - `MINDCODE_MAIL_CLIENT_SECRET` : secret si l'application enregistrée en utilise un ; sinon laisser absent.
 - `MINDCODE_MAIL_TENANT=consumers` pour un compte Outlook.com personnel.
 
 L'application Microsoft doit prendre en charge les comptes Microsoft personnels et disposer des autorisations déléguées `Mail.Send`, `User.Read` et `offline_access`. Active le flux d'appareil/public client dans l'enregistrement de l'application. L'adresse associée au jeton OAuth est contrôlée avant chaque envoi ; elle doit correspondre à `mindcode.ai@outlook.com`. L'extension PHP cURL est nécessaire. Ne jamais placer le client secret ou le refresh token dans Git, le HTML ou le JavaScript.
 
-Pour obtenir le jeton sans l'écrire dans le code, configure d'abord `MINDCODE_MAIL_CLIENT_ID` dans ton environnement, puis lance depuis un terminal de confiance : `php mail-oauth-setup.php`. Suis l'instruction affichée par Microsoft en te connectant avec la boîte `mindcode.ai@outlook.com`. Le script affiche ensuite la variable `MINDCODE_MAIL_REFRESH_TOKEN` à configurer côté serveur. Le script est limité à la ligne de commande et renvoie une 404 s'il est appelé depuis le web. Si l'autorisation est révoquée ou expire, il faudra refaire cette étape.
+Pour obtenir le jeton sans l'écrire dans le code, configure d'abord `MINDCODE_MAIL_CLIENT_ID` dans l'environnement PHP/CLI. Configure aussi `MINDCODE_MAIL_TOKEN_FILE` vers un chemin hors webroot, par exemple `/home/TON_UTILISATEUR/private/mindcode-refresh-token`, puis lance depuis un terminal de confiance : `php mail-oauth-setup.php`. Suis l'instruction affichée par Microsoft en te connectant avec la boîte `mindcode.ai@outlook.com`. Le script enregistre le jeton avec des droits restrictifs ; le code le renouvelle et sauvegarde les nouveaux refresh tokens dans ce fichier. Si aucun fichier n'est configuré, le script affiche le jeton une seule fois : garde-le secret et place-le dans l'environnement du serveur. Le script est limité à la ligne de commande et renvoie une 404 s'il est appelé depuis le web.
 
-**Important :** le code de vérification est intégré, mais l'envoi réel ne fonctionnera pas tant que l'application Microsoft et les variables d'environnement ci-dessus ne seront pas configurées sur l'hébergement.
+Validation de la messagerie :
+```bash
+php mail-test.php
+php mail-test.php --send ton-adresse-de-test@example.com
+```
+La première commande valide OAuth2 et vérifie que le compte autorisé est bien `mindcode.ai@outlook.com`. La seconde envoie un vrai e-mail de test ; vérifie sa réception et les courriers indésirables. Un HTTP 202 de Graph signifie que Microsoft a accepté la demande, pas que la remise finale est garantie.
+
+**Important :** le code est prêt, mais l'envoi réel exige toujours l'enregistrement de l'application Microsoft, le consentement OAuth et la configuration des variables sur l'hébergement.
 
 ## Préférences supplémentaires
 
 Les préférences d'interface (envoi avec Entrée, affichage des tokens, confirmation avant suppression, réduction des animations et densité des messages) sont stockées localement dans le navigateur. Elles ne modifient pas les paramètres du compte.
+
+
+## Validation avant mise en service
+
+Sur le serveur qui héberge le site, depuis le dossier du projet :
+
+```bash
+php diagnostics.php
+```
+
+Ce diagnostic vérifie PHP, PDO SQLite, cURL, OpenSSL, l'accès à SQLite, le registre des modèles, puis effectue un petit appel réel au modèle Seria (cela consomme une petite quantité d'utilisation). Il n'affiche jamais la clé API. Corrige chaque ligne `[ÉCHEC]` avant de poursuivre.
+
+Ensuite, vérifie la messagerie avec les deux commandes ci-dessus, puis teste dans le navigateur :
+1. Crée un compte avec une adresse e-mail à laquelle tu as accès.
+2. Vérifie que le message arrive depuis `mindcode.ai@outlook.com`.
+3. Saisis le code à six chiffres dans `/verify-email`.
+4. Vérifie que tu arrives sur `/app`.
+5. Envoie un message simple à Seria, puis recharge la page et rouvre la discussion.
+6. Déconnecte-toi et reconnecte-toi pour vérifier la session.
+
+Le dépôt ne peut pas configurer à distance les secrets de ton hébergement : ces dernières étapes doivent être réalisées sur ton serveur.
