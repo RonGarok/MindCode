@@ -84,21 +84,29 @@ function mindcode_brevo_send(string $recipient, string $subject, string $text, s
     curl_close($ch);
 
     if (!is_string($raw)) {
-        error_log('MindCode Brevo: request failed (' . ($curlError !== '' ? 'cURL error' : 'no response') . ').');
+        $safeCurlError = preg_replace('/[^A-Za-z0-9 _.-]/', '', $curlError);
+        error_log('MindCode Brevo: cURL request failed (errno ' . (int)curl_errno($ch) . ')' . ($safeCurlError !== '' ? ': ' . substr($safeCurlError, 0, 180) : '.') );
         return false;
     }
 
     if ($status !== 201 && $status !== 200) {
-        // Do not write the API key, email body, or raw provider response to logs.
-        error_log('MindCode Brevo: send failed HTTP ' . $status . '.');
+        // Log only a short, sanitized provider diagnostic. Never log the API key or message body.
+        $response = json_decode($raw, true);
+        $providerMessage = is_array($response) ? (string)($response['message'] ?? $response['error'] ?? '') : '';
+        $providerCode = is_array($response) ? (string)($response['code'] ?? '') : '';
+        $providerMessage = preg_replace('/[^A-Za-z0-9 _.,:;()\/-]/', '', $providerMessage);
+        $providerCode = preg_replace('/[^A-Za-z0-9_-]/', '', $providerCode);
+        error_log(
+            'MindCode Brevo: send failed HTTP ' . $status
+            . ($providerCode !== '' ? ' [' . $providerCode . ']' : '')
+            . ($providerMessage !== '' ? ' - ' . substr($providerMessage, 0, 220) : '')
+            . '.'
+        );
         return false;
     }
 
-    $response = json_decode($raw, true);
-    if (!is_array($response) || empty($response['messageId'])) {
-        error_log('MindCode Brevo: provider returned an unexpected success response.');
-        return false;
-    }
+    // Brevo documents HTTP 201 as the successful acceptance response.
+    // Do not reject an accepted send just because an optional response field is absent.
     return true;
 }
 
