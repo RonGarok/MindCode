@@ -62,9 +62,24 @@ while (time() < $deadline) {
     ]);
     $t = $token['data'];
     if (!empty($t['refresh_token'])) {
-        fwrite(STDOUT, "\nAutorisation réussie. Copie cette valeur dans l'environnement du serveur :\n");
-        fwrite(STDOUT, "MINDCODE_MAIL_REFRESH_TOKEN=".$t['refresh_token']."\n");
-        fwrite(STDOUT, "Ne la publie pas et ne la colle pas dans un dépôt Git.\n");
+        $tokenFile = trim((string)getenv('MINDCODE_MAIL_TOKEN_FILE'));
+        if ($tokenFile !== '') {
+            $dir = dirname($tokenFile);
+            if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+                fwrite(STDERR, "Impossible de créer le dossier privé du jeton.\n");
+                exit(1);
+            }
+            if (@file_put_contents($tokenFile, (string)$t['refresh_token'], LOCK_EX) === false) {
+                fwrite(STDERR, "Impossible d'enregistrer le jeton dans le fichier privé configuré.\n");
+                exit(1);
+            }
+            @chmod($tokenFile, 0600);
+            fwrite(STDOUT, "\nAutorisation réussie. Le jeton a été enregistré dans le fichier privé configuré.\n");
+        } else {
+            fwrite(STDOUT, "\nAutorisation réussie. Copie cette valeur dans l'environnement du serveur :\n");
+            fwrite(STDOUT, "MINDCODE_MAIL_REFRESH_TOKEN=".$t['refresh_token']."\n");
+            fwrite(STDOUT, "Ne la publie pas et ne la colle pas dans un dépôt Git.\n");
+        }
         exit(0);
     }
     $error = (string)($t['error'] ?? '');
