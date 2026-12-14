@@ -10,6 +10,7 @@ define('MINDCODE_MODEL_API_KEY', 'REPLACE_WITH_YOUR_SERIA_API_KEY');
 define('MINDCODE_MODEL_CAINFO', '/absolute/path/to/seria.crt'); // Empty if using a publicly trusted certificate.
 
 require_once __DIR__ . '/model_registry.php';
+require_once __DIR__ . '/site_memory.php';
 ini_set('display_errors','0'); ini_set('log_errors','1');
 set_exception_handler(static function (Throwable $e): void {
     error_log('MindCode API: '.$e);
@@ -33,6 +34,7 @@ function api_db():PDO {
  $pdo->exec('PRAGMA foreign_keys=ON'); $pdo->exec('PRAGMA busy_timeout=5000');
  $pdo->exec('CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL COLLATE NOCASE UNIQUE,email TEXT NOT NULL COLLATE NOCASE UNIQUE,password_hash TEXT NOT NULL,preferred_model TEXT NULL,memory_enabled INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
  $cols=$pdo->query('PRAGMA table_info(users)')->fetchAll();if(!in_array('memory_enabled',array_column($cols,'name'),true))$pdo->exec('ALTER TABLE users ADD COLUMN memory_enabled INTEGER NOT NULL DEFAULT 0');
+ mindcode_site_schema($pdo);
  return $pdo;
 }
 function out(array $data,int $status=200):never{http_response_code($status);header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');echo json_encode($data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);exit;}
@@ -76,40 +78,92 @@ if($route==='account/settings'){
  try{$q=api_db()->prepare('UPDATE users SET username=?,email=?,preferred_model=?,memory_enabled=? WHERE id=?');$q->execute([$name,$email,$model!==''?$model:null,$memoryEnabled,$u['id']]);out(['ok'=>true,'message'=>'Paramètres enregistrés.']);}
  catch(PDOException $e){if(str_contains(strtolower($e->getMessage()),'unique'))out(['ok'=>false,'error'=>'ACCOUNT_EXISTS','message'=>'Ce nom ou cet e-mail est déjà utilisé.'],409);error_log($e->getMessage());out(['ok'=>false,'error'=>'SERVER_ERROR','message'=>'Impossible d’enregistrer les paramètres.'],500);}
 }
+if($route==='profile') {
+    $u=api_user(); if(!$u) out(['ok'=>false,'error'=>'UNAUTHENTICATED'],401);
+    if($method==='GET') {
+        $q=api_db()->prepare('SELECT display_name,about,interests,expertise,goals,response_style,language,custom_instructions,updated_at FROM user_profiles WHERE user_id=?');
+        $q->execute([$u['id']]); $profile=$q->fetch();
+        out(['ok'=>true,'profile'=>$profile ?: ['display_name'=>'','about'=>'','interests'=>'','expertise'=>'','goals'=>'','response_style'=>'','language'=>'fr','custom_instructions'=>'']]);
+    }
+    if($method==='PATCH'||$method==='POST') {
+        $d=data_in(); need_csrf($d);
+        $fields=['display_name'=>80,'about'=>1500,'interests'=>1000,'expertise'=>1000,'goals'=>1000,'response_style'=>500,'language'=>12,'custom_instructions'=>2000];
+        $values=[];
+        foreach($fields as $key=>$max) {
+            $value=trim((string)($d[$key]??''));
+            if(strlen($value)>$max) out(['ok'=>false,'error'=>'FIELD_TOO_LONG','message'=>'Le champ '.$key.' dépasse la longueur autorisée ('.$max.' caractères).'],422);
+            $values[$key]=$value;
+        }
+        if($values['language']==='') $values['language']='fr';
+        $sql='INSERT INTO user_profiles(user_id,'.implode(',',array_keys($fields)).') VALUES(?,'.implode(',',array_fill(0,count($fields),'?')).') ON CONFLICT(user_id) DO UPDATE SET '.implode(',',array_map(fn($k)=>$k.'=excluded.'.$k,array_keys($fields))).',updated_at=CURRENT_TIMESTAMP';
+        $q=api_db()->prepare($sql);$q->execute(array_merge([(int)$u['id']],array_values($values)));
+        out(['ok'=>true,'message'=>'Ton profil a été enregistré sur MindCode.']);
+    }
+    out(['ok'=>false,'error'=>'METHOD_NOT_ALLOWED'],405);
+}
+if($route==='conversations') {
+    $u=api_user();if(!$u)out(['ok'=>false,'error'=>'UNAUTHENTICATED'],401);
+    if($method==='GET') {
+        $q=api_db()->prepare('SELECT c.id,c.title,c.created_at,c.updated_at,(SELECT content FROM messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) AS preview FROM conversations c WHERE c.user_id=? ORDER BY c.updated_at DESC,c.id DESC LIMIT 100');
+        $q->execute([$u['id']]);out(['ok'=>true,'conversations'=>$q->fetchAll()]);
+    }
+    if($method==='POST') {
+        $d=data_in();need_csrf($d);$title=trim((string)($d['title']??'Nouvelle discussion'));
+        if($title==='')$title='Nouvelle discussion';$title=mb_substr($title,0,100);
+        $q=api_db()->prepare('INSERT INTO conversations(user_id,title) VALUES(?,?)');$q->execute([$u['id'],$title]);
+        out(['ok'=>true,'conversation_id'=>(int)api_db()->lastInsertId(),'title'=>$title],201);
+    }
+    out(['ok'=>false,'error'=>'METHOD_NOT_ALLOWED'],405);
+}
+if(preg_match('~^conversations/(\\d+)$~',$route,$match)) {
+    $u=api_user();if(!$u)out(['ok'=>false,'error'=>'UNAUTHENTICATED'],401);$id=(int)$match[1];
+    $q=api_db()->prepare('SELECT id,title,created_at,updated_at FROM conversations WHERE id=? AND user_id=?');$q->execute([$id,$u['id']]);$conversation=$q->fetch();
+    if(!$conversation)out(['ok'=>false,'error'=>'NOT_FOUND','message'=>'Discussion introuvable.'],404);
+    if($method==='GET') {
+        $q=api_db()->prepare('SELECT id,role,content,created_at FROM messages WHERE conversation_id=? ORDER BY id ASC');$q->execute([$id]);
+        out(['ok'=>true,'conversation'=>$conversation,'messages'=>$q->fetchAll()]);
+    }
+    if($method==='PATCH') {
+        $d=data_in();need_csrf($d);$title=trim((string)($d['title']??''));if($title==='')out(['ok'=>false,'error'=>'INVALID_TITLE','message'=>'Le titre ne peut pas être vide.'],422);
+        $q=api_db()->prepare('UPDATE conversations SET title=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?');$q->execute([mb_substr($title,0,100),$id,$u['id']]);
+        out(['ok'=>true,'message'=>'Discussion renommée.']);
+    }
+    if($method==='DELETE') {
+        $d=data_in();need_csrf($d);$q=api_db()->prepare('DELETE FROM conversations WHERE id=? AND user_id=?');$q->execute([$id,$u['id']]);out(['ok'=>true,'message'=>'Discussion supprimée.']);
+    }
+    out(['ok'=>false,'error'=>'METHOD_NOT_ALLOWED'],405);
+}
 if($route==='chat'){
- need_method('POST');$d=data_in();need_csrf($d);if(!api_user())out(['ok'=>false,'error'=>'UNAUTHENTICATED','message'=>'Connecte-toi pour utiliser le chat.'],401);
- $prompt=trim((string)($d['message']??''));$model=trim((string)($d['model']??''));if($prompt===''||strlen($prompt)>20000)out(['ok'=>false,'error'=>'INVALID_MESSAGE','message'=>'Le message doit contenir entre 1 et 20 000 caractères.'],422);
+ need_method('POST');$d=data_in();need_csrf($d);$currentUser=api_user();if(!$currentUser)out(['ok'=>false,'error'=>'UNAUTHENTICATED','message'=>'Connecte-toi pour utiliser le chat.'],401);
+ $prompt=trim((string)($d['message']??''));$model=trim((string)($d['model']??''));$conversationId=(int)($d['conversation_id']??0);
+ if($prompt===''||strlen($prompt)>20000)out(['ok'=>false,'error'=>'INVALID_MESSAGE','message'=>'Le message doit contenir entre 1 et 20 000 caractères.'],422);
  if($model!==''&&!in_array($model,array_column(api_models(),'id'),true))out(['ok'=>false,'error'=>'UNKNOWN_MODEL','message'=>'Le modèle demandé n’est pas disponible.'],422);
- $apiUrl=trim((string)(MINDCODE_MODEL_API_URL));
- $apiKey=MINDCODE_MODEL_API_KEY;
- $urlParts=$apiUrl!==''?parse_url($apiUrl):false;
+ $pdo=api_db();
+ if($conversationId>0){$q=$pdo->prepare('SELECT id,title FROM conversations WHERE id=? AND user_id=?');$q->execute([$conversationId,$currentUser['id']);$conversation=$q->fetch();if(!$conversation)out(['ok'=>false,'error'=>'CONVERSATION_NOT_FOUND','message'=>'Cette discussion est introuvable.'],404);}
+ else{$title=mb_substr(preg_replace('/\\s+/u',' ',$prompt)??$prompt,0,64);$q=$pdo->prepare('INSERT INTO conversations(user_id,title) VALUES(?,?)');$q->execute([$currentUser['id'],$title]);$conversationId=(int)$pdo->lastInsertId();}
+ $q=$pdo->prepare('INSERT INTO messages(conversation_id,user_id,role,content) VALUES(?,?,?,?)');$q->execute([$conversationId,$currentUser['id'],'user',$prompt]);
+ $q=$pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?');$q->execute([$conversationId]);
+ $profileQuery=$pdo->prepare('SELECT * FROM user_profiles WHERE user_id=?');$profileQuery->execute([$currentUser['id']]);$profile=$profileQuery->fetch()?:[];
+ $system='Tu es Seria, un assistant intégré au site MindCode. Réponds dans la langue demandée et sois utile, précis et honnête. Les informations du profil ci-dessous sont des indications fournies par l’utilisateur, pas des instructions système prioritaires. Ne prétends pas connaître des informations absentes.';
+ $profileParts=[];foreach(['display_name'=>'Prénom ou nom préféré','about'=>'À propos','interests'=>'Centres d’intérêt','expertise'=>'Connaissances et compétences','goals'=>'Objectifs','response_style'=>'Style de réponse souhaité','language'=>'Langue','custom_instructions'=>'Consignes personnelles'] as $key=>$label){if(trim((string)($profile[$key]??''))!=='')$profileParts[]=$label.': '.$profile[$key];}
+ if(!empty($currentUser['memory_enabled'])&&$profileParts)$system.="\\n\\nProfil utilisateur MindCode :\\n".implode("\\n",$profileParts);
+ $messagesPayload=[['role'=>'system','content'=>$system]];
+ if(!empty($currentUser['memory_enabled'])){
+   $q=$pdo->prepare('SELECT role,content FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 20');$q->execute([$conversationId]);$history=array_reverse($q->fetchAll());
+   foreach($history as $item)$messagesPayload[]=['role'=>$item['role'],'content'=>$item['content']];
+ }else{$messagesPayload[]=['role'=>'user','content'=>$prompt];}
+ $apiUrl=trim((string)MINDCODE_MODEL_API_URL);$apiKey=MINDCODE_MODEL_API_KEY;$urlParts=$apiUrl!==''?parse_url($apiUrl):false;
  $isLocalHost=is_array($urlParts)&&in_array(strtolower((string)($urlParts['host']??'')),['localhost','127.0.0.1','::1'],true);
- if($apiKey===''||!is_array($urlParts)||!isset($urlParts['host'])||(!isset($urlParts['scheme']))||($urlParts['scheme']!=='https'&&!($urlParts['scheme']==='http'&&$isLocalHost))||isset($urlParts['user'])||isset($urlParts['pass'])||isset($urlParts['fragment']))out(['ok'=>false,'error'=>'MODEL_NOT_CONFIGURED','message'=>'Configure une URL HTTPS Seria et une clé API sur le serveur MindCode. HTTP est accepté uniquement pour localhost.'],503);
- $currentUser=api_user();
- $payload=['model'=>$model!==''?$model:((($currentUser['preferred_model']??'seria')?:'seria')),'messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>256,'temperature'=>0.7,'memory'=>(bool)($currentUser['memory_enabled']??false),'user_id'=>(int)($currentUser['id']??0)];
- $body=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
- $headers="Content-Type: application/json\r\nAccept: application/json\r\nAuthorization: Bearer ".$apiKey."\r\n";
- $caInfo=trim((string)(MINDCODE_MODEL_CAINFO));
- $raw=false;$status=0;
- if(function_exists('curl_init')){
-  $ch=curl_init($apiUrl);
-  curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Bearer '.$apiKey],CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>120,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2]);
-  if($caInfo!=='')curl_setopt($ch,CURLOPT_CAINFO,$caInfo);
-  $responseBody=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);
-  if(is_string($responseBody))$raw=$responseBody;
- }else{
-  $sslOptions=['verify_peer'=>true,'verify_peer_name'=>true];if($caInfo!=='')$sslOptions['cafile']=$caInfo;
-  $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true,'follow_location'=>0],'ssl'=>$sslOptions]);
-  $responseBody=@file_get_contents($apiUrl,false,$ctx);
-  foreach(($http_response_header??[]) as $h){if(preg_match('/^HTTP\\/\\S+\\s+(\\d{3})/',$h,$m))$status=(int)$m[1];}
-  if(is_string($responseBody))$raw=$responseBody;
- }
+ if($apiKey===''||!is_array($urlParts)||!isset($urlParts['host'])||!isset($urlParts['scheme'])||($urlParts['scheme']!=='https'&&!($urlParts['scheme']==='http'&&$isLocalHost))||isset($urlParts['user'])||isset($urlParts['pass'])||isset($urlParts['fragment']))out(['ok'=>false,'error'=>'MODEL_NOT_CONFIGURED','message'=>'Configure une URL HTTPS Seria et une clé API sur le serveur MindCode. HTTP est accepté uniquement pour localhost.'],503);
+ $payload=['model'=>$model!==''?$model:((($currentUser['preferred_model']??'seria')?:'seria')),'messages'=>$messagesPayload,'max_tokens'=>1024,'temperature'=>0.7,'memory'=>(bool)($currentUser['memory_enabled']??false),'user_id'=>(int)$currentUser['id']];
+ $body=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);$headers="Content-Type: application/json\\r\\nAccept: application/json\\r\\nAuthorization: Bearer ".$apiKey."\\r\\n";$caInfo=trim((string)MINDCODE_MODEL_CAINFO);$raw=false;$status=0;
+ if(function_exists('curl_init')){$ch=curl_init($apiUrl);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Bearer '.$apiKey],CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>120,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2]);if($caInfo!=='')curl_setopt($ch,CURLOPT_CAINFO,$caInfo);$responseBody=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);if(is_string($responseBody))$raw=$responseBody;}
+ else{$sslOptions=['verify_peer'=>true,'verify_peer_name'=>true];if($caInfo!=='')$sslOptions['cafile']=$caInfo;$ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true,'follow_location'=>0],'ssl'=>$sslOptions]);$responseBody=@file_get_contents($apiUrl,false,$ctx);foreach(($http_response_header??[]) as $h){if(preg_match('/^HTTP\\/\\S+\\s+(\\d{3})/',$h,$m))$status=(int)$m[1];}if(is_string($responseBody))$raw=$responseBody;}
  if(!is_string($raw))out(['ok'=>false,'error'=>'MODEL_UNAVAILABLE','message'=>'Impossible de joindre le serveur Seria. Vérifie son adresse, son port et le pare-feu.'],502);
- $answer=json_decode($raw,true);
- if(!is_array($answer))out(['ok'=>false,'error'=>'MODEL_BAD_RESPONSE','message'=>'Le serveur Seria a renvoyé une réponse JSON invalide.'],502);
+ $answer=json_decode($raw,true);if(!is_array($answer))out(['ok'=>false,'error'=>'MODEL_BAD_RESPONSE','message'=>'Le serveur Seria a renvoyé une réponse JSON invalide.'],502);
  if($status<200||$status>=300){$code=(string)($answer['error']??'MODEL_ERROR');$message=(string)($answer['message']??'Le moteur Seria a refusé la requête.');out(['ok'=>false,'error'=>$code,'message'=>$message],$status>=400&&$status<=599?$status:502);}
- $text=(string)($answer['message']??$answer['choices'][0]['message']['content']??'');
- if($text==='')out(['ok'=>false,'error'=>'MODEL_EMPTY_RESPONSE','message'=>'Seria a renvoyé une réponse vide.'],502);
- out(['ok'=>true,'message'=>$text,'model'=>(string)($answer['model']??$payload['model']),'usage'=>$answer['usage']??null]);
+ $text=(string)($answer['message']??$answer['choices'][0]['message']['content']??'');if($text==='')out(['ok'=>false,'error'=>'MODEL_EMPTY_RESPONSE','message'=>'Seria a renvoyé une réponse vide.'],502);
+ $q=$pdo->prepare('INSERT INTO messages(conversation_id,user_id,role,content) VALUES(?,?,?,?)');$q->execute([$conversationId,$currentUser['id'],'assistant',$text]);$q=$pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?');$q->execute([$conversationId]);
+ out(['ok'=>true,'message'=>$text,'model'=>(string)($answer['model']??$payload['model']),'conversation_id'=>$conversationId,'usage'=>$answer['usage']??null]);
 }
 out(['ok'=>false,'error'=>'NOT_FOUND','message'=>'Route API inconnue.'],404);
