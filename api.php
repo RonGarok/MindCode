@@ -5,9 +5,12 @@ declare(strict_types=1);
 // MINDCODE CONFIGURATION (SERVER SIDE ONLY)
 // ========================================
 // This file is PHP: these values are never sent to the browser.
-define('MINDCODE_MODEL_API_URL', 'https://87.237.53.97:6473/v1/chat/completions');
-define('MINDCODE_MODEL_API_KEY', 'REPLACE_WITH_YOUR_SERIA_API_KEY');
-define('MINDCODE_MODEL_CAINFO', '/absolute/path/to/seria.crt'); // Empty if using a publicly trusted certificate.
+$modelApiUrl = trim((string)getenv('MINDCODE_MODEL_API_URL')) ?: 'https://87.237.53.97:6473/v1/chat/completions';
+$modelApiKey = trim((string)getenv('MINDCODE_MODEL_API_KEY'));
+$modelCaInfo = trim((string)getenv('MINDCODE_MODEL_CAINFO')); // Empty for a publicly trusted certificate.
+define('MINDCODE_MODEL_API_URL', $modelApiUrl);
+define('MINDCODE_MODEL_API_KEY', $modelApiKey);
+define('MINDCODE_MODEL_CAINFO', $modelCaInfo);
 
 require_once __DIR__ . '/model_registry.php';
 require_once __DIR__ . '/site_memory.php';
