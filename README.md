@@ -62,3 +62,10 @@ Les données de profil sont stockées dans la table SQLite `user_profiles`. Les 
 Le profil contient notamment le nom préféré, une présentation, les centres d'intérêt, les compétences, les objectifs, le style de réponse, la langue et des consignes personnelles. Le réglage « mémoire de conversation » contrôle l'envoi du profil et des derniers messages comme contexte à Seria. Même lorsque ce réglage est désactivé, le site conserve l'historique pour pouvoir l'afficher ; il n'est simplement pas réinjecté dans le contexte du modèle.
 
 La suppression d'une conversation supprime également ses messages grâce aux clés étrangères SQLite. Prévoir une sauvegarde et une politique de conservation adaptées avant une ouverture publique.
+
+
+## Interface et apparence
+
+La page publique d'accueil présente MindCode comme un petit projet étudiant indépendant et expérimental. L'espace de discussion est accessible sur `/app` après connexion. Trois thèmes sont disponibles : clair, gris foncé (`dark-gray`) et nuit brillante (`midnight`). Le choix est mémorisé localement dans le navigateur et n'altère pas les données du compte.
+
+Le chat affiche un petit indicateur de tokens après une réponse lorsque Seria renvoie les statistiques `usage.total_tokens`. Le détail entrée/sortie est visible au survol ou via l'intitulé du bouton. Si le moteur ne fournit pas ces statistiques, l'interface l'indique au lieu d'estimer un nombre.
