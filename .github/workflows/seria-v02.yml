@@ -82,7 +82,7 @@ jobs:
         env:
           STEPS: ${{ github.event.inputs.finetune_steps || '3000' }}
         run: |
-          python -m seria.v02.train finetune --input artifacts/instructions-train.jsonl --validation-input artifacts/instructions-validation.jsonl --tokenizer artifacts/seria-bpe.json --init artifacts/seria-v02-pretrain.pt --steps "$STEPS" --batch-size 4 --seq-len 384 --lr 0.00005 --eval-interval 100 --eval-batches 12 --cpu-threads 2 --output artifacts/seria-v02-fr.pt
+          python -m seria.v02.train finetune --input artifacts/instructions-train.jsonl --validation-input artifacts/instructions-validation.jsonl --tokenizer artifacts/seria-bpe.json --init artifacts/seria-v02-pretrain.pt --steps "$STEPS" --batch-size 4 --seq-len 384 --lr 0.00005 --eval-interval 250 --eval-batches 12 --early-stopping-patience 4 --log-window 50 --cpu-threads 2 --output artifacts/seria-v02-fr.pt
       - name: Evaluate French generations
         env:
           PYTHONPATH: .
