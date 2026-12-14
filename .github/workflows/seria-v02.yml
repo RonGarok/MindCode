@@ -80,12 +80,12 @@ jobs:
           python -m seria.v02.train tokenizer --input artifacts/pretraining-train.txt --output artifacts/seria-bpe.json --vocab-size 4096
       - name: Train Seria language model from random initialization
         env:
-          STEPS: ${{ github.event.inputs.pretrain_steps || '10000' }}
+          STEPS: ${{ github.event.inputs.pretrain_steps || '20000' }}
         run: |
           python -m seria.v02.train pretrain --input artifacts/pretraining-train.txt --validation-input artifacts/pretraining-validation.txt --tokenizer artifacts/seria-bpe.json --steps "$STEPS" --batch-size 2 --seq-len 384 --eval-interval 1000 --eval-batches 12 --cpu-threads 2 --output artifacts/seria-v02-pretrain.pt
       - name: Tune Seria response format on original French instructions
         env:
-          STEPS: ${{ github.event.inputs.finetune_steps || '1500' }}
+          STEPS: ${{ github.event.inputs.finetune_steps || '3000' }}
         run: |
           python -m seria.v02.train finetune --input artifacts/instructions-train.jsonl --validation-input artifacts/instructions-validation.jsonl --tokenizer artifacts/seria-bpe.json --init artifacts/seria-v02-pretrain.pt --steps "$STEPS" --batch-size 4 --seq-len 384 --lr 0.00005 --eval-interval 100 --eval-batches 12 --cpu-threads 2 --output artifacts/seria-v02-fr.pt
       - name: Evaluate French generations
