@@ -24,25 +24,54 @@ def load_instruction_jsonl(path,tokenizer: SeriaBPETokenizer):
                         role=str(msg.get("role","user")).upper()
                         if role in {"SYSTEM","USER","ASSISTANT","DEVELOPER"}:
                             parts.append(f"### {role}\n{str(msg.get('content',''))}\n")
-                prompt="".join(parts)+"### ASSISTANT\n"; completion=str(messages[-1].get("content",""))
+                prompt="".join(parts)+"### ASSISTANT\n"
+                completion=str(messages[-1].get("content",""))
             else: raise ValueError(f"Line {line_no}: expected prompt/completion or messages")
             if completion.strip():
-                p=tokenizer.encode(prompt,add_bos=True); c=tokenizer.encode(completion,add_eos=True)
+                p=tokenizer.encode(prompt,add_bos=True)
+                c=tokenizer.encode(completion,add_eos=True)
                 if p and c: examples.append((p,c))
     if len(examples)<2: raise ValueError("At least two non-empty instruction examples are required")
     return examples
 
 def make_instruction_batch(examples,batch_size,seq_len,pad_id,device="cpu",rng=None):
+    """Sample response-focused windows and supervise every visible response token."""
     if not examples or batch_size<1 or seq_len<2: raise ValueError("Invalid batch arguments")
-    rng=rng or random; xs=[]; ys=[]
+    rng=rng or random
+    xs=[]; ys=[]
     for _ in range(batch_size):
-        prompt,completion=rng.choice(examples); tokens=prompt+completion; p_len=len(prompt)
-        target=rng.randint(p_len,len(tokens)-1); start=max(0,target-seq_len+1)
-        chunk=tokens[start:start+seq_len+1]; x=chunk[:-1]; y=chunk[1:]
-        first_label_pos=start+1; labels=[tok if first_label_pos+i>=p_len else -100 for i,tok in enumerate(y)]
-        valid=min(len(x),seq_len); x=x[:seq_len]; labels=labels[:seq_len]
-        if valid<seq_len: x += [pad_id]*(seq_len-valid); labels += [-100]*(seq_len-valid)
-        if not any(label!=-100 for label in labels): raise RuntimeError("Sampler produced no completion labels")
+        prompt,completion=rng.choice(examples)
+        tokens=prompt+completion
+        prompt_len=len(prompt)
+        completion_len=len(completion)
+
+        # Keep the entire completion whenever it fits. Use the remaining window
+        # for the most recent prompt context instead of randomly dropping the
+        # beginning of short answers.
+        if len(tokens)<=seq_len+1:
+            start=0
+        elif completion_len<=seq_len:
+            start=max(0,prompt_len+completion_len-1-seq_len)
+        else:
+            # For long answers, sample a response window while retaining at
+            # least the token immediately before the supervised response span.
+            start=rng.randint(prompt_len-1,len(tokens)-seq_len-1)
+
+        chunk=tokens[start:start+seq_len+1]
+        x=chunk[:-1]
+        global_first_target=start+1
+        labels=[
+            token if global_first_target+i>=prompt_len else -100
+            for i,token in enumerate(chunk[1:])
+        ]
+        valid=min(len(x),seq_len)
+        x=x[:seq_len]
+        labels=labels[:seq_len]
+        if valid<seq_len:
+            x += [pad_id]*(seq_len-valid)
+            labels += [-100]*(seq_len-valid)
+        if not any(label!=-100 for label in labels):
+            raise RuntimeError("Sampler produced no completion labels")
         xs.append(x); ys.append(labels)
     import torch
     return torch.tensor(xs,dtype=torch.long,device=device),torch.tensor(ys,dtype=torch.long,device=device)
