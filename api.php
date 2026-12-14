@@ -127,7 +127,19 @@ if($route==='account/settings'){
  if(!valid_name($name))out(['ok'=>false,'error'=>'INVALID_USERNAME','message'=>'Nom d’utilisateur invalide.'],422);
  if(!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>254)out(['ok'=>false,'error'=>'INVALID_EMAIL','message'=>'Adresse e-mail invalide.'],422);
  if($model!==''&&!in_array($model,array_column(api_models(),'id'),true))out(['ok'=>false,'error'=>'UNKNOWN_MODEL','message'=>'Ce modèle ne figure pas dans models.txt.'],422);
- try{$q=api_db()->prepare('UPDATE users SET username=?,email=?,preferred_model=?,memory_enabled=? WHERE id=?');$q->execute([$name,$email,$model!==''?$model:null,$memoryEnabled,$u['id']]);out(['ok'=>true,'message'=>'Paramètres enregistrés.']);}
+ try{
+  $pdo=api_db();$emailChanged=strtolower((string)$u['email'])!==$email;
+  if($emailChanged){
+   $q=$pdo->prepare('UPDATE users SET username=?,email=?,preferred_model=?,memory_enabled=?,email_verified=0,verification_code_hash=NULL,verification_expires_at=NULL,verification_sent_at=NULL,verification_attempts=0 WHERE id=?');
+   $q->execute([$name,$email,$model!==''?$model:null,$memoryEnabled,$u['id']]);
+   session_regenerate_id(true);unset($_SESSION['uid']);$_SESSION['pending_verification_email']=$email;$_SESSION['csrf']=bin2hex(random_bytes(32));
+   $sent=issue_verification($pdo,(int)$u['id'],$email);
+   out(['ok'=>true,'message'=>$sent?'Un code a été envoyé à ta nouvelle adresse.':'Adresse modifiée, mais l’envoi du code est indisponible.','redirect'=>'/verify-email']);
+  }
+  $q=$pdo->prepare('UPDATE users SET username=?,preferred_model=?,memory_enabled=? WHERE id=?');
+  $q->execute([$name,$model!==''?$model:null,$memoryEnabled,$u['id']]);
+  out(['ok'=>true,'message'=>'Paramètres enregistrés.']);
+ }
  catch(PDOException $e){if(str_contains(strtolower($e->getMessage()),'unique'))out(['ok'=>false,'error'=>'ACCOUNT_EXISTS','message'=>'Ce nom ou cet e-mail est déjà utilisé.'],409);error_log($e->getMessage());out(['ok'=>false,'error'=>'SERVER_ERROR','message'=>'Impossible d’enregistrer les paramètres.'],500);}
 }
 if($route==='profile') {
