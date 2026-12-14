@@ -1,6 +1,6 @@
 """Build a larger French-only pretraining corpus from Wikimedia via the HF Dataset Viewer API.
 
-This deliberately avoids the Hugging Face `datasets` streaming iterator: the
+This deliberately avoids the Hugging Face \`datasets\` streaming iterator: the
 previous implementation left background HTTP/fsspec work alive during Python
 shutdown on GitHub Actions.
 """
@@ -22,9 +22,9 @@ API_BASE = "https://datasets-server.huggingface.co"
 
 
 def clean(text: str) -> str:
-    text = text.replace("\\x00", " ")
-    text = re.sub(r"\\[\\d+\\]", " ", text)
-    text = re.sub(r"\\s+", " ", text)
+    text = text.replace("\x00", " ")
+    text = re.sub(r"\[\d+\]", " ", text)
+    text = re.sub(r"\s+", " ", text)
     return text.strip()
 
 
@@ -157,7 +157,7 @@ def main() -> None:
                 seen.add(key)
                 body = body[:args.max_chars]
                 split = split_for(key)
-                handles[split].write(f"{title}.\\n\\n{body}\\n\\n")
+                handles[split].write(f"{title}.\n\n{body}\n\n")
                 counts[split] += 1
                 chars[split] += len(body)
                 if sum(counts.values()) >= args.max_articles:
@@ -196,7 +196,7 @@ def main() -> None:
         "note": "Text corpus only; downloaded and used only in GitHub Actions, never on the VPS.",
     }
     (out / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     print(json.dumps(manifest, ensure_ascii=False), flush=True)
