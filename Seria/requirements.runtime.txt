@@ -1,0 +1,3 @@
+# Runtime only: no training stack and no second model.
+# llama.cpp CPU inference through llama-cpp-python.
+llama-cpp-python>=0.3.8,<0.4
