@@ -57,6 +57,7 @@ jobs:
         run: python scripts/augment_french_corpus.py --output data/fr
       - name: Download French text corpus (no model weights)
         env:
+          HF_HUB_DISABLE_XET: '1'
           MAX_ARTICLES: ${{ github.event.inputs.max_articles || '3000' }}
         run: python scripts/build_wikipedia_fr_corpus.py --output data/fr/wikipedia --max-articles "$MAX_ARTICLES"
       - name: Assemble isolated train, validation and test corpora
