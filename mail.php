@@ -81,11 +81,12 @@ function mindcode_brevo_send(string $recipient, string $subject, string $text, s
     $raw = curl_exec($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curlError = curl_error($ch);
+    $curlErrno = curl_errno($ch);
     curl_close($ch);
 
     if (!is_string($raw)) {
         $safeCurlError = preg_replace('/[^A-Za-z0-9 _.-]/', '', $curlError);
-        error_log('MindCode Brevo: cURL request failed (errno ' . (int)curl_errno($ch) . ')' . ($safeCurlError !== '' ? ': ' . substr($safeCurlError, 0, 180) : '.') );
+        error_log('MindCode Brevo: cURL request failed (errno ' . $curlErrno . ')' . ($safeCurlError !== '' ? ': ' . substr($safeCurlError, 0, 180) : '.'));
         return false;
     }
 
