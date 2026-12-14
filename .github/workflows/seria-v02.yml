@@ -1,7 +1,7 @@
-name: Seria v0.2 French language quality
+name: Seria v0.2 French from-scratch training
 on:
   push:
-    branches: [model, seria-v02-fr-corpus, seria-v02-language-quality]
+    branches: [seria-from-scratch]
     paths:
       - 'Seria/seria/v02/**'
       - 'Seria/seria/knowledge.py'
@@ -9,6 +9,7 @@ on:
       - 'Seria/scripts/**'
       - '.github/workflows/seria-v02.yml'
   pull_request:
+    branches: [seria-from-scratch]
     paths:
       - 'Seria/seria/v02/**'
       - 'Seria/seria/knowledge.py'
@@ -17,19 +18,24 @@ on:
       - '.github/workflows/seria-v02.yml'
   workflow_dispatch:
     inputs:
+      max_articles:
+        description: 'Nombre maximal d articles français Wikimedia'
+        required: true
+        default: '3000'
       pretrain_steps:
-        description: 'Nombre de pas de pré-entraînement CPU'
+        description: 'Pas de pré-entraînement du modèle Seria depuis zéro'
         required: true
-        default: '500'
+        default: '10000'
       finetune_steps:
-        description: 'Nombre de pas de réglage instruction CPU'
+        description: 'Pas de réglage instruction'
         required: true
-        default: '300'
+        default: '1500'
 permissions:
   contents: read
 jobs:
   tests-and-training:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     defaults:
       run:
         working-directory: Seria
@@ -42,44 +48,54 @@ jobs:
           cache-dependency-path: Seria/requirements.txt
       - run: python -m pip install --upgrade pip
       - run: python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.2'
-      - run: python -m pip install 'tokenizers>=0.20.0'
+      - run: python -m pip install 'tokenizers>=0.20.0' 'datasets>=3.0,<5'
       - run: python -m compileall -q seria tests scripts
       - run: python -m unittest discover -s tests -p '*checks.py' -v
-      - name: Generate original French corpus
+      - name: Generate original Seria French corpus
         run: python scripts/build_french_corpus.py --output data/fr
-      - name: Expand French language and conversation data
+      - name: Expand original French language and conversation data
         run: python scripts/augment_french_corpus.py --output data/fr
+      - name: Download French text corpus (no model weights)
+        env:
+          MAX_ARTICLES: \${{ github.event.inputs.max_articles || '3000' }}
+        run: python scripts/build_wikipedia_fr_corpus.py --output data/fr/wikipedia --max-articles "$MAX_ARTICLES"
+      - name: Assemble isolated train, validation and test corpora
+        run: |
+          mkdir -p artifacts
+          cat data/fr/expanded/pretraining-train.txt data/fr/wikipedia/pretraining-train.txt > artifacts/pretraining-train.txt
+          cat data/fr/expanded/pretraining-validation.txt data/fr/wikipedia/pretraining-validation.txt > artifacts/pretraining-validation.txt
+          cat data/fr/expanded/pretraining-test.txt data/fr/wikipedia/pretraining-test.txt > artifacts/pretraining-test.txt
       - name: Verify append-only knowledge seeding
         run: |
           python -m seria.v02.memory_seed --db /tmp/seria-knowledge-ci.sqlite --seed data/fr/knowledge-seed.json
           python -m seria.v02.memory_seed --db /tmp/seria-knowledge-ci.sqlite --seed data/fr/knowledge-seed.json
-      - name: Train BPE tokenizer
+      - name: Train Seria tokenizer from the French corpus
         run: |
-          mkdir -p artifacts
-          python -m seria.v02.train tokenizer --input data/fr/expanded/pretraining-train.txt --output artifacts/seria-bpe.json --vocab-size 1024
-      - name: Pretrain causal model
+          python -m seria.v02.train tokenizer --input artifacts/pretraining-train.txt --output artifacts/seria-bpe.json --vocab-size 4096
+      - name: Train Seria language model from random initialization
         env:
-          STEPS: ${{ github.event.inputs.pretrain_steps || '500' }}
+          STEPS: \${{ github.event.inputs.pretrain_steps || '10000' }}
         run: |
-          python -m seria.v02.train pretrain --input data/fr/expanded/pretraining-train.txt --validation-input data/fr/expanded/pretraining-validation.txt --tokenizer artifacts/seria-bpe.json --steps "$STEPS" --batch-size 2 --seq-len 192 --eval-interval 50 --eval-batches 4 --cpu-threads 2 --output artifacts/seria-v02-pretrain.pt
-      - name: Instruction fine-tuning
+          python -m seria.v02.train pretrain --input artifacts/pretraining-train.txt --validation-input artifacts/pretraining-validation.txt --tokenizer artifacts/seria-bpe.json --steps "$STEPS" --batch-size 2 --seq-len 256 --eval-interval 500 --eval-batches 8 --cpu-threads 2 --output artifacts/seria-v02-pretrain.pt
+      - name: Tune Seria response format on original French instructions
         env:
-          STEPS: ${{ github.event.inputs.finetune_steps || '300' }}
+          STEPS: \${{ github.event.inputs.finetune_steps || '1500' }}
         run: |
-          python -m seria.v02.train finetune --input data/fr/expanded/instructions-train.jsonl --validation-input data/fr/expanded/instructions-validation.jsonl --tokenizer artifacts/seria-bpe.json --init artifacts/seria-v02-pretrain.pt --steps "$STEPS" --batch-size 2 --seq-len 192 --eval-interval 50 --eval-batches 4 --cpu-threads 2 --output artifacts/seria-v02-fr.pt
-      - name: Smoke-test final checkpoint
+          python -m seria.v02.train finetune --input data/fr/expanded/instructions-train.jsonl --validation-input data/fr/expanded/instructions-validation.jsonl --tokenizer artifacts/seria-bpe.json --init artifacts/seria-v02-pretrain.pt --steps "$STEPS" --batch-size 2 --seq-len 256 --eval-interval 100 --eval-batches 8 --cpu-threads 2 --output artifacts/seria-v02-fr.pt
+      - name: Evaluate French generations
         env:
           PYTHONPATH: .
-        run: python scripts/evaluate_v02_french.py --checkpoint artifacts/seria-v02-fr.pt --tokenizer artifacts/seria-bpe.json --max-new-tokens 24
-      - name: Package model, tokenizer, corpus and held-out sets
+        run: python scripts/evaluate_v02_french.py --checkpoint artifacts/seria-v02-fr.pt --tokenizer artifacts/seria-bpe.json --max-new-tokens 80
+      - name: Package model, tokenizer, provenance and held-out sets
         run: |
           cp data/fr/manifest.json artifacts/corpus-manifest.json
           cp data/fr/expanded/language-extension-manifest.json artifacts/language-extension-manifest.json
+          cp data/fr/wikipedia/manifest.json artifacts/wikipedia-corpus-manifest.json
           cp data/fr/expanded/instructions-test.jsonl artifacts/heldout-instructions-test.jsonl
-          cp data/fr/expanded/pretraining-test.txt artifacts/heldout-pretraining-test.txt
+          cp artifacts/pretraining-test.txt artifacts/heldout-pretraining-test.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: seria-v02-french-bootstrap-${{ github.run_number }}
+          name: seria-v02-french-from-scratch-\${{ github.run_number }}
           path: Seria/artifacts/
           if-no-files-found: error
           retention-days: 30
