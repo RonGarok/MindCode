@@ -22,7 +22,7 @@ function post_form(string $url,array $fields):array{
  $body=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);$err=curl_error($ch);curl_close($ch);
  $json=is_string($body)?json_decode($body,true):null;return ['status'=>$status,'data'=>is_array($json)?$json:[],'error'=>$err];
 }
-if($clientId===''||$secret===''||strlen($key)<32||$sender!=='mindcode.ai@outlook.com')page_out('Configuration incomplète','Crée mail-config.php à partir de mail-config.example.php et renseigne les quatre valeurs.',503);
+if($clientId===''||$clientId==='APPLICATION_CLIENT_ID'||$secret===''||$secret==='APPLICATION_CLIENT_SECRET'||strlen($key)<32||str_starts_with($key,'REMPLACE_')||$sender!=='mindcode.ai@outlook.com')page_out('Configuration incomplète','Crée mail-config.php à partir de mail-config.example.php et renseigne les quatre valeurs.',503);
 if(!function_exists('curl_init'))page_out('Extension manquante','Active PHP cURL dans le panneau InfinityFree.',503);
 if(($_GET['action']??'')==='callback'){
  if(!isset($_SESSION['mc_state'],$_SESSION['mc_verifier'],$_SESSION['mc_redirect'])||!hash_equals((string)$_SESSION['mc_redirect'],$redirect)
