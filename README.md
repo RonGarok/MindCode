@@ -49,7 +49,7 @@ Mots de passe traités par `password_hash()` / `password_verify()`, PDO prépar�
 ## Connexion à Seria
 
 Le serveur lit les variables suivantes :
-- `MINDCODE_MODEL_API_URL` : URL HTTPS publique de l'API compatible OpenAI, par défaut `https://silver-parrot-56422.zap.cloud:6473/v1/chat/completions` (VPS Zap-Hosting). Le port 6473 et le chemin `/v1/chat/completions` reprennent la configuration Seria déjà présente dans le projet ; ils doivent être confirmés en exécutant le diagnostic depuis l'hébergement MindCode.
+- `MINDCODE_MODEL_API_URL` : URL HTTPS publique de l'API compatible OpenAI, par défaut `https://silver-parrot-56422.zap.cloud/v1/chat/completions` (VPS Zap-Hosting). Le port HTTPS 443 est utilisé par défaut. Le chemin `/v1/chat/completions` doit correspondre à la route réellement exposée par Seria.
 - `MINDCODE_MODEL_API_KEY` : clé Bearer réelle attendue par le serveur Seria. **Obligatoire** ; aucune clé n'est intégrée au dépôt.
 - `MINDCODE_MODEL_CAINFO` : chemin absolu du certificat CA si le serveur Seria utilise une autorité privée. Laisser absent si son certificat est publiquement reconnu.
 
@@ -78,27 +78,20 @@ Les nouveaux comptes restent inactifs jusqu'à la confirmation de leur adresse. 
 
 L'expéditeur prévu est **mindcode.ai@outlook.com**. L'envoi utilise Microsoft Graph avec OAuth2 (compte Microsoft personnel), et non un mot de passe SMTP enregistré dans le dépôt. Le jeton OAuth doit être autorisé pour la boîte expéditrice elle-même.
 
-Variables d'environnement à configurer sur le serveur :
+Configuration compatible avec un hébergement mutualisé sans terminal (comme InfinityFree) :
 
-- `MINDCODE_MAIL_FROM=mindcode.ai@outlook.com`
-- `MINDCODE_MAIL_CLIENT_ID` : identifiant de l'application Microsoft.
-- `MINDCODE_MAIL_TOKEN_FILE` : chemin absolu d'un fichier privé contenant le refresh token, à placer **hors de la racine publique du site** (recommandé).
-- `MINDCODE_MAIL_REFRESH_TOKEN` : alternative si aucun fichier privé n'est utilisé.
-- `MINDCODE_MAIL_CLIENT_SECRET` : secret si l'application enregistrée en utilise un ; sinon laisser absent.
-- `MINDCODE_MAIL_TENANT=consumers` pour un compte Outlook.com personnel.
+1. Dans Microsoft Entra, crée une application qui accepte les comptes Microsoft personnels.
+2. Ajoute une plateforme **Web** et, après le déploiement, inscris exactement l'URI affichée par `https://TON-DOMAINE/mail-setup.php` (elle sera également affichée sur la page de configuration).
+3. Crée un secret client et ajoute les autorisations déléguées Microsoft Graph `Mail.Send`, `User.Read` et `offline_access`. Accorde le consentement demandé.
+4. Dans le gestionnaire de fichiers InfinityFree, copie `mail-config.example.php` vers `mail-config.php`, puis renseigne `client_id`, `client_secret` et une longue valeur privée pour `setup_key`. Ne partage jamais ce fichier et ne le pousse jamais dans Git.
+5. Ouvre `https://TON-DOMAINE/mail-setup.php`, saisis la clé privée et connecte-toi avec **mindcode.ai@outlook.com**. La page vérifie l'identité de la boîte avant d'enregistrer le refresh token dans `storage/mindcode-mail-token.json`.
+6. Une fois la page confirmée, supprime `mail-setup.php` et `mail-config.php` du site avec le gestionnaire de fichiers. Le jeton demeure dans le dossier `storage`, bloqué par `.htaccess`.
 
-L'application Microsoft doit prendre en charge les comptes Microsoft personnels et disposer des autorisations déléguées `Mail.Send`, `User.Read` et `offline_access`. Active le flux d'appareil/public client dans l'enregistrement de l'application. L'adresse associée au jeton OAuth est contrôlée avant chaque envoi ; elle doit correspondre à `mindcode.ai@outlook.com`. L'extension PHP cURL est nécessaire. Ne jamais placer le client secret ou le refresh token dans Git, le HTML ou le JavaScript.
+Le code renouvelle ensuite automatiquement le jeton Microsoft et conserve les jetons de remplacement. L'extension PHP cURL et l'écriture PHP dans `storage/` sont nécessaires. Le secret client et le refresh token ne doivent jamais être copiés dans le navigateur, dans le JavaScript ou dans GitHub.
 
-Pour obtenir le jeton sans l'écrire dans le code, configure d'abord `MINDCODE_MAIL_CLIENT_ID` dans l'environnement PHP/CLI. Configure aussi `MINDCODE_MAIL_TOKEN_FILE` vers un chemin hors webroot, par exemple `/home/TON_UTILISATEUR/private/mindcode-refresh-token`, puis lance depuis un terminal de confiance : `php mail-oauth-setup.php`. Suis l'instruction affichée par Microsoft en te connectant avec la boîte `mindcode.ai@outlook.com`. Le script enregistre le jeton avec des droits restrictifs ; le code le renouvelle et sauvegarde les nouveaux refresh tokens dans ce fichier. Si aucun fichier n'est configuré, le script affiche le jeton une seule fois : garde-le secret et place-le dans l'environnement du serveur. Le script est limité à la ligne de commande et renvoie une 404 s'il est appelé depuis le web.
+**Test réel :** après la configuration, inscris un compte MindCode avec une adresse de test que tu contrôles. Le code de vérification doit arriver depuis `mindcode.ai@outlook.com`. Si l'envoi échoue, consulte les journaux d'erreurs PHP disponibles dans le panneau InfinityFree. Un succès Microsoft Graph confirme l'acceptation de la demande d'envoi, pas nécessairement la remise finale dans la boîte du destinataire.
 
-Validation de la messagerie :
-```bash
-php mail-test.php
-php mail-test.php --send ton-adresse-de-test@example.com
-```
-La première commande valide OAuth2 et vérifie que le compte autorisé est bien `mindcode.ai@outlook.com`. La seconde envoie un vrai e-mail de test ; vérifie sa réception et les courriers indésirables. Un HTTP 202 de Graph signifie que Microsoft a accepté la demande, pas que la remise finale est garantie.
-
-**Important :** le code est prêt, mais l'envoi réel exige toujours l'enregistrement de l'application Microsoft, le consentement OAuth et la configuration des variables sur l'hébergement.
+Les scripts `mail-oauth-setup.php` et `mail-test.php` restent des outils CLI pour les hébergements disposant d'un terminal ; ils ne sont pas nécessaires sur InfinityFree.
 
 ## Préférences supplémentaires
 
