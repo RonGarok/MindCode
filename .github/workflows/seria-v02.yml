@@ -57,7 +57,7 @@ jobs:
         run: python scripts/augment_french_corpus.py --output data/fr
       - name: Download French text corpus (no model weights)
         env:
-          MAX_ARTICLES: \${{ github.event.inputs.max_articles || '3000' }}
+          MAX_ARTICLES: ${{ github.event.inputs.max_articles || '3000' }}
         run: python scripts/build_wikipedia_fr_corpus.py --output data/fr/wikipedia --max-articles "$MAX_ARTICLES"
       - name: Assemble isolated train, validation and test corpora
         run: |
@@ -74,12 +74,12 @@ jobs:
           python -m seria.v02.train tokenizer --input artifacts/pretraining-train.txt --output artifacts/seria-bpe.json --vocab-size 4096
       - name: Train Seria language model from random initialization
         env:
-          STEPS: \${{ github.event.inputs.pretrain_steps || '10000' }}
+          STEPS: ${{ github.event.inputs.pretrain_steps || '10000' }}
         run: |
           python -m seria.v02.train pretrain --input artifacts/pretraining-train.txt --validation-input artifacts/pretraining-validation.txt --tokenizer artifacts/seria-bpe.json --steps "$STEPS" --batch-size 2 --seq-len 256 --eval-interval 500 --eval-batches 8 --cpu-threads 2 --output artifacts/seria-v02-pretrain.pt
       - name: Tune Seria response format on original French instructions
         env:
-          STEPS: \${{ github.event.inputs.finetune_steps || '1500' }}
+          STEPS: ${{ github.event.inputs.finetune_steps || '1500' }}
         run: |
           python -m seria.v02.train finetune --input data/fr/expanded/instructions-train.jsonl --validation-input data/fr/expanded/instructions-validation.jsonl --tokenizer artifacts/seria-bpe.json --init artifacts/seria-v02-pretrain.pt --steps "$STEPS" --batch-size 2 --seq-len 256 --eval-interval 100 --eval-batches 8 --cpu-threads 2 --output artifacts/seria-v02-fr.pt
       - name: Evaluate French generations
@@ -95,7 +95,7 @@ jobs:
           cp artifacts/pretraining-test.txt artifacts/heldout-pretraining-test.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: seria-v02-french-from-scratch-\${{ github.run_number }}
+          name: seria-v02-french-from-scratch-${{ github.run_number }}
           path: Seria/artifacts/
           if-no-files-found: error
           retention-days: 30
