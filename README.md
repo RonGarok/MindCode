@@ -69,3 +69,26 @@ La suppression d'une conversation supprime également ses messages grâce aux cl
 La page publique d'accueil présente MindCode comme un petit projet étudiant indépendant et expérimental. L'espace de discussion est accessible sur `/app` après connexion. Trois thèmes sont disponibles : clair, gris foncé (`dark-gray`) et nuit brillante (`midnight`). Le choix est mémorisé localement dans le navigateur et n'altère pas les données du compte.
 
 Le chat affiche un petit indicateur de tokens après une réponse lorsque Seria renvoie les statistiques `usage.total_tokens`. Le détail entrée/sortie est visible au survol ou via l'intitulé du bouton. Si le moteur ne fournit pas ces statistiques, l'interface l'indique au lieu d'estimer un nombre.
+
+ 
+## Vérification des adresses e-mail
+
+Les nouveaux comptes restent inactifs jusqu'à la confirmation de leur adresse. MindCode envoie un code à six chiffres, valable 15 minutes. Le code est stocké sous forme de hash, les tentatives sont limitées et un renvoi est soumis à un délai minimal. Une adresse modifiée dans les paramètres doit également être vérifiée. Les comptes déjà présents dans une base existante sont conservés comme vérifiés lors de la migration.
+
+L'expéditeur prévu est **mindcode.ai@outlook.com**. L'envoi utilise Microsoft Graph avec OAuth2 (compte Microsoft personnel), et non un mot de passe SMTP enregistré dans le dépôt. Le jeton OAuth doit être autorisé pour la boîte expéditrice elle-même.
+
+Variables d'environnement à configurer sur le serveur :
+
+- `MINDCODE_MAIL_FROM=mindcode.ai@outlook.com`
+- `MINDCODE_MAIL_CLIENT_ID` : identifiant de l'application Microsoft.
+- `MINDCODE_MAIL_REFRESH_TOKEN` : jeton de renouvellement OAuth2 autorisé pour Microsoft Graph Mail.Send.
+- `MINDCODE_MAIL_CLIENT_SECRET` : secret si l'application enregistrée en utilise un ; sinon laisser absent.
+- `MINDCODE_MAIL_TENANT=consumers` pour un compte Outlook.com personnel.
+
+L'application Microsoft doit prendre en charge les comptes Microsoft personnels et disposer de l'autorisation déléguée `Mail.Send` ainsi que de `offline_access`. L'adresse associée au jeton OAuth est contrôlée avant chaque envoi ; elle doit correspondre à `mindcode.ai@outlook.com`. L'extension PHP cURL est nécessaire. Ne jamais placer le client secret ou le refresh token dans Git, le HTML ou le JavaScript.
+
+**Important :** le code de vérification est intégré, mais l'envoi réel ne fonctionnera pas tant que l'application Microsoft et les variables d'environnement ci-dessus ne seront pas configurées sur l'hébergement.
+
+## Préférences supplémentaires
+
+Les préférences d'interface (envoi avec Entrée, affichage des tokens, confirmation avant suppression, réduction des animations et densité des messages) sont stockées localement dans le navigateur. Elles ne modifient pas les paramètres du compte.
