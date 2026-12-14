@@ -109,7 +109,7 @@ if($route==='conversations') {
     }
     if($method==='POST') {
         $d=data_in();need_csrf($d);$title=trim((string)($d['title']??'Nouvelle discussion'));
-        if($title==='')$title='Nouvelle discussion';$title=(function_exists('mb_substr')?(function_exists('mb_substr')?mb_substr($title,0,100):substr($title,0,100)):substr($title,0,100));
+        if($title==='')$title='Nouvelle discussion';$title=(function_exists('mb_substr')?(function_exists('mb_substr')?(function_exists('mb_substr')?mb_substr($title,0,100):substr($title,0,100)):substr($title,0,100)):substr($title,0,100));
         $q=api_db()->prepare('INSERT INTO conversations(user_id,title) VALUES(?,?)');$q->execute([$u['id'],$title]);
         out(['ok'=>true,'conversation_id'=>(int)api_db()->lastInsertId(),'title'=>$title],201);
     }
