@@ -39,5 +39,5 @@ if (preg_match('~^/api/v1/?(.*)$~', $uriPath, $matches)) {
     exit;
 }
 
-// Les pages sont rendues par index.php, qui gère aussi sa propre 404.
+// Les pages (dont /verify-email) sont rendues par index.php, qui gère aussi sa propre 404.
 require __DIR__ . '/index.php';
