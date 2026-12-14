@@ -45,7 +45,7 @@ if(($_GET['action']??'')==='callback'){
  $saved=json_encode(['refresh_token'=>(string)$token['data']['refresh_token'],'updated_at'=>time()],JSON_UNESCAPED_SLASHES);
  if(@file_put_contents($dir.'/mindcode-mail-token.json',$saved,LOCK_EX)===false)page_out('Écriture impossible','PHP ne peut pas enregistrer le jeton dans storage.',500);
  @chmod($dir.'/mindcode-mail-token.json',0600);
- page_out('Messagerie autorisée','Microsoft Graph est connecté à mindcode.ai@outlook.com. Le jeton est enregistré. Supprime mail-setup.php et mail-config.php du site après le test.');
+ page_out('Messagerie autorisée','Microsoft Graph est connecté à mindcode.ai@outlook.com. Le jeton est enregistré. Supprime mail-setup.php après le test. Conserve mail-config.php : le site en a besoin pour renouveler le jeton ; son accès direct est bloqué par .htaccess.');
 }
 if($_SERVER['REQUEST_METHOD']==='POST'){
  $provided=(string)($_POST['setup_key']??'');if($provided===''||!hash_equals($key,$provided))page_out('Accès refusé','Clé de configuration incorrecte.',403);
