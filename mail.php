@@ -7,7 +7,12 @@ declare(strict_types=1);
  */
 function mindcode_graph_token(): ?string {
     $clientId = trim((string)getenv('MINDCODE_MAIL_CLIENT_ID'));
-    $refreshToken = trim((string)getenv('MINDCODE_MAIL_REFRESH_TOKEN'));
+    $tokenFile = trim((string)getenv('MINDCODE_MAIL_TOKEN_FILE'));
+    $refreshToken = '';
+    if ($tokenFile !== '' && is_file($tokenFile) && is_readable($tokenFile)) {
+        $refreshToken = trim((string)file_get_contents($tokenFile));
+    }
+    if ($refreshToken === '') $refreshToken = trim((string)getenv('MINDCODE_MAIL_REFRESH_TOKEN'));
     $clientSecret = (string)getenv('MINDCODE_MAIL_CLIENT_SECRET');
     if ($clientId === '' || $refreshToken === '' || !function_exists('curl_init')) {
         error_log('MindCode mail: OAuth2 configuration or cURL extension missing.');
@@ -40,6 +45,21 @@ function mindcode_graph_token(): ?string {
     if ($status < 200 || $status >= 300 || !is_array($data) || empty($data['access_token'])) {
         error_log('MindCode mail: Microsoft OAuth token refresh failed (HTTP '.$status.').');
         return null;
+    }
+    // Microsoft may issue a replacement refresh token. Persist it outside the web root
+    // when a private token file is configured, so unattended renewals keep working.
+    if (!empty($data['refresh_token']) && $tokenFile !== '') {
+        $dir = dirname($tokenFile);
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+            error_log('MindCode mail: cannot create private token directory.');
+        } else {
+            $written = @file_put_contents($tokenFile, (string)$data['refresh_token'], LOCK_EX);
+            if ($written === false) {
+                error_log('MindCode mail: cannot persist rotated refresh token.');
+            } else {
+                @chmod($tokenFile, 0600);
+            }
+        }
     }
     return (string)$data['access_token'];
 }
