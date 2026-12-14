@@ -101,7 +101,7 @@
           throw new Error(data.message || `Erreur serveur (HTTP ${response.status}).`);
         }
         note(message, data.message || 'Enregistré.');
-        const destination = form.dataset.redirect || data.redirect;
+        const destination = data.redirect || form.dataset.redirect;
         if (destination) window.location.assign(destination);
       } catch (error) {
         note(message, error.message || 'Impossible de contacter le serveur.', true);
