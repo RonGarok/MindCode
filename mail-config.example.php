@@ -6,11 +6,10 @@ return [
     'model_api_url' => 'https://silver-parrot-56422.zap.cloud/v1/chat/completions',
     'model_api_key' => 'COLLE_ICI_TA_NOUVELLE_CLE_API_SERIA',
 
-    // Mailjet — clés disponibles dans le tableau de bord Mailjet.
-    'mailjet_api_key' => 'TA_CLE_API_MAILJET',
-    'mailjet_secret_key' => 'TON_SECRET_API_MAILJET',
+    // Brevo — clé API créée dans SMTP & API > API keys.
+    'brevo_api_key' => 'COLLE_ICI_TA_CLE_API_BREVO',
 
-    // L'adresse Outlook sera utilisée comme From ET Reply-To si Mailjet l'accepte.
+    // Expéditeur déjà ajouté et vérifié dans Brevo.
     'sender' => 'mindcode.ai@outlook.com',
     'sender_name' => 'MindCode',
     'reply_to' => 'mindcode.ai@outlook.com'
