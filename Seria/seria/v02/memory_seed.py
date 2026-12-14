@@ -5,7 +5,7 @@ This operation is additive and idempotent: it never clears or rebuilds the DB.
 from __future__ import annotations
 import argparse, json
 from pathlib import Path
-from .knowledge import KnowledgeStore
+from ..knowledge import KnowledgeStore
 
 def seed(db_path: str, seed_path: str) -> tuple[int,int]:
     rows=json.loads(Path(seed_path).read_text(encoding="utf-8"))
