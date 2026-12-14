@@ -68,9 +68,9 @@ jobs:
           cat data/fr/expanded/pretraining-train.txt data/fr/wikipedia/pretraining-train.txt > artifacts/pretraining-train.txt
           cat data/fr/expanded/pretraining-validation.txt data/fr/wikipedia/pretraining-validation.txt > artifacts/pretraining-validation.txt
           cat data/fr/expanded/pretraining-test.txt data/fr/wikipedia/pretraining-test.txt > artifacts/pretraining-test.txt
-          cat data/fr/expanded/instructions-train.jsonl data/fr/expanded/instructions-conversation-train.jsonl > artifacts/instructions-train.jsonl
-          cat data/fr/expanded/instructions-validation.jsonl data/fr/expanded/instructions-conversation-validation.jsonl > artifacts/instructions-validation.jsonl
-          cat data/fr/expanded/instructions-test.jsonl data/fr/expanded/instructions-conversation-test.jsonl > artifacts/instructions-test.jsonl
+          cat data/fr/expanded/instructions-train.jsonl data/fr/expanded/instructions-variants-train.jsonl data/fr/expanded/instructions-conversation-train.jsonl > artifacts/instructions-train.jsonl
+          cat data/fr/expanded/instructions-validation.jsonl data/fr/expanded/instructions-variants-validation.jsonl data/fr/expanded/instructions-conversation-validation.jsonl > artifacts/instructions-validation.jsonl
+          cat data/fr/expanded/instructions-test.jsonl data/fr/expanded/instructions-variants-test.jsonl data/fr/expanded/instructions-conversation-test.jsonl > artifacts/instructions-test.jsonl
       - name: Verify append-only knowledge seeding
         run: |
           python -m seria.v02.memory_seed --db /tmp/seria-knowledge-ci.sqlite --seed data/fr/knowledge-seed.json
