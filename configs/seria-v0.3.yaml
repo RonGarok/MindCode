@@ -1,0 +1,45 @@
+model:
+  vocab_size: 16384
+  max_seq_len: 2048
+  d_model: 768
+  n_layers: 12
+  n_heads: 12
+  d_ff: 2048
+  dropout: 0.0
+  rope_theta: 10000.0
+
+tokenizer:
+  path: artifacts/tokenizer.json
+  vocab_size: 16384
+  min_frequency: 2
+
+data:
+  dir: data/fr/seria-v0.3
+  pretrain_train: pretraining-train.txt
+  pretrain_validation: pretraining-validation.txt
+  pretrain_test: pretraining-test.txt
+  sft_train: instructions-train.jsonl
+  sft_validation: instructions-validation.jsonl
+  sft_test: instructions-test.jsonl
+  cache_dir: data/cache
+
+training:
+  seed: 42
+  output_dir: /content/drive/MyDrive/Seria-v0.3/checkpoints
+  batch_size: 1
+  grad_accum_steps: 8
+  max_steps: 10000
+  eval_interval: 250
+  save_interval: 5000
+  max_eval_batches: 100
+  learning_rate: 0.0003
+  min_learning_rate: 0.00003
+  warmup_steps: 300
+  weight_decay: 0.1
+  grad_clip: 1.0
+  num_workers: 0
+  gradient_checkpointing: true
+  fp16: true
+  log_interval: 10
+  sft_learning_rate: 0.00005
+  sft_max_steps: 2000
