@@ -1,37 +1,97 @@
-import argparse, math
+import argparse
+import hashlib
+import math
 from pathlib import Path
-import yaml, torch
+
+import torch
+import yaml
 from torch.utils.data import DataLoader
+
 from .model import SeriaConfig, SeriaModel
 from .tokenizer import load_tokenizer
 from .data import TextTokenDataset, InstructionDataset
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+@torch.no_grad()
+def evaluate(model, loader, device, amp, max_batches=None):
+    model.eval()
+    losses = []
+    for index, (x, y) in enumerate(loader):
+        if max_batches is not None and index >= max_batches:
+            break
+        x = x.to(device)
+        y = y.to(device)
+        if amp:
+            with torch.autocast(device_type="cuda", dtype=torch.float16):
+                _, loss = model(x, y)
+        else:
+            _, loss = model(x, y)
+        if loss is not None and torch.isfinite(loss):
+            losses.append(float(loss.item()))
+    if not losses:
+        raise RuntimeError("Aucune loss valide: vérifie le split et le dataset.")
+    return sum(losses) / len(losses), len(losses)
+
+
 def main():
-    ap=argparse.ArgumentParser()
-    ap.add_argument("--config",default="configs/seria.yaml")
-    ap.add_argument("--split",choices=["validation","test"],default="test")
-    ap.add_argument("--checkpoint",default=None)
-    args=ap.parse_args()
-    cfg=yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
-    device=torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model=SeriaModel(SeriaConfig(**cfg["model"])).to(device)
-    ckpt=args.checkpoint or str(Path(cfg["training"]["output_dir"])/"seria-pretrain-final.pt")
-    state=torch.load(ckpt,map_location=device,weights_only=False)
-    model.load_state_dict(state["model"]); model.eval()
-    tok,_=load_tokenizer(cfg["tokenizer"]["path"])
-    dc=cfg["data"]; root=Path(dc["dir"])
-    ds=TextTokenDataset(root/dc[f"pretrain_{args.split}"],tok,cfg["model"]["max_seq_len"])
-    loader=DataLoader(ds,batch_size=1)
-    losses=[]
-    with torch.no_grad():
-        for x,y in loader:
-            x=x.to(device); y=y.to(device)
-            with torch.autocast(device_type="cuda",dtype=torch.float16,enabled=device.type=="cuda"):
-                _,loss=model(x,y)
-            losses.append(loss.item())
-    mean=sum(losses)/len(losses)
-    print(f"{args.split}: loss={mean:.4f} | perplexité={math.exp(min(mean,20)):.2f} | batches={len(losses)}")
+    parser = argparse.ArgumentParser(description="Évaluation de Seria v0.3.")
+    parser.add_argument("--config", default="configs/seria-v0.3.yaml")
+    parser.add_argument("--task", choices=("pretrain", "sft"), default="pretrain")
+    parser.add_argument("--split", choices=("validation", "test"), default="test")
+    parser.add_argument("--checkpoint", default=None)
+    parser.add_argument("--max-batches", type=int, default=None)
+    args = parser.parse_args()
+
+    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    amp = device.type == "cuda" and bool(cfg["training"].get("fp16", True))
+
+    model_cfg = SeriaConfig(**cfg["model"], gradient_checkpointing=False)
+    model = SeriaModel(model_cfg).to(device)
+    default_name = f"seria-{args.task}-final.pt"
+    checkpoint_path = args.checkpoint or str(Path(cfg["training"]["output_dir"]) / default_name)
+    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    model.load_state_dict(checkpoint["model"], strict=True)
+
+    tokenizer_path = Path(cfg["tokenizer"]["path"])
+    tokenizer, special_ids = load_tokenizer(tokenizer_path)
+    tokenizer_hash = sha256_file(tokenizer_path)
+    if checkpoint.get("tokenizer_sha256") != tokenizer_hash:
+        raise ValueError(
+            "Le tokenizer chargé ne correspond pas au checkpoint. "
+            "Évaluation annulée pour éviter une métrique trompeuse."
+        )
+
+    data_cfg = cfg["data"]
+    root = Path(data_cfg["dir"])
+    if args.task == "pretrain":
+        dataset_path = root / data_cfg[f"pretrain_{args.split}"]
+        dataset = TextTokenDataset(dataset_path, tokenizer, model_cfg.max_seq_len)
+    else:
+        dataset_path = root / data_cfg[f"sft_{args.split}"]
+        dataset = InstructionDataset(dataset_path, tokenizer, model_cfg.max_seq_len, special_ids)
+
+    loader = DataLoader(
+        dataset,
+        batch_size=int(cfg["training"].get("batch_size", 1)),
+        shuffle=False,
+        num_workers=0,
+    )
+    loss, batch_count = evaluate(model, loader, device, amp, args.max_batches)
+    perplexity = math.exp(min(loss, 20.0))
+    print(f"Task: {args.task} | split: {args.split}")
+    print(f"Checkpoint: {checkpoint_path}")
+    print(f"Loss: {loss:.4f} | perplexité: {perplexity:.2f} | batches: {batch_count}")
+    print(f"Tokenizer SHA256: {tokenizer_hash}")
 
 
-if __name__=="__main__": main()
+if __name__ == "__main__":
+    main()
