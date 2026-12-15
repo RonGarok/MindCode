@@ -81,8 +81,9 @@ def main():
     checkpoint_path = args.checkpoint or str(
         Path(cfg["training"]["output_dir"]) / "seria-sft-final.pt"
     )
-    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     model.load_state_dict(checkpoint["model"], strict=True)
+    del checkpoint
 
     tokenizer_path = Path(cfg["tokenizer"]["path"])
     tokenizer, _ = load_tokenizer(tokenizer_path)
