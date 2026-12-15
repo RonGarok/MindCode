@@ -167,7 +167,7 @@ Pour reprendre le SFT, utiliser --phase sft et un checkpoint SFT. Ne pas utilise
 - Le modèle contient environ 97,5M paramètres, mais l'entraînement utilise aussi les gradients et les états de l'optimiseur. Le poids du modèle seul ne représente donc pas la mémoire GPU nécessaire.
 - La T4 peut être limitée par le contexte, les activations ou les performances. Le pilote de 10 steps est obligatoire avant un long run.
 - Les checkpoints complets contenant l'état AdamW peuvent être volumineux. Vérifier l'espace disponible dans Drive.
-- Le cache de tokens est construit ligne par ligne et stocké dans .seria-cache à côté des données. Il est lié au hash du texte et du tokenizer.
+- Le cache de tokens est construit ligne par ligne et stocké dans le dossier configuré (par défaut /content/seria-cache sur Colab). Il est lié au hash du texte et du tokenizer et peut être reconstruit après une réinitialisation.
 - Le pipeline n'inclut pas les corpus : ils doivent être collectés et placés localement/Drive.
 - La loss de validation mesure la prédiction du prochain token ; elle ne suffit pas à démontrer une bonne capacité conversationnelle. Utiliser aussi les tests qualitatifs et de code.
 
