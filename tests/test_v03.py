@@ -1,9 +1,24 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 
 from seria.model import SeriaConfig, SeriaModel
-from seria.data import normalize_instruction
+from seria.data import normalize_instruction, TextTokenDataset
+
+
+class DummyEncoding:
+    def __init__(self, ids):
+        self.ids = ids
+
+
+class DummyTokenizer:
+    def to_str(self):
+        return '{"type":"dummy-tokenizer-v1"}'
+
+    def encode(self, text):
+        return DummyEncoding([1 + (ord(char) % 250) for char in text])
 
 
 class SeriaV03Tests(unittest.TestCase):
@@ -50,6 +65,21 @@ class SeriaV03Tests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             SeriaModel(cfg)
+
+    def test_memmap_token_dataset_and_shifted_targets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            text_path = root / "train.txt"
+            text_path.write_text("abcdefghijklmno\npqrstuvwxyz0123456789\n", encoding="utf-8")
+            dataset = TextTokenDataset(
+                text_path, DummyTokenizer(), seq_len=8, cache_dir=root / "cache"
+            )
+            self.assertGreaterEqual(len(dataset), 1)
+            x, y = dataset[0]
+            self.assertEqual(tuple(x.shape), (8,))
+            self.assertEqual(tuple(y.shape), (8,))
+            self.assertTrue(torch.equal(x[1:], y[:-1]))
+            self.assertTrue(list((root / "cache").glob("*.u16")))
 
 
 if __name__ == "__main__":
