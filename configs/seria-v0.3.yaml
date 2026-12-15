@@ -21,7 +21,7 @@ data:
   sft_train: instructions-train.jsonl
   sft_validation: instructions-validation.jsonl
   sft_test: instructions-test.jsonl
-  cache_dir: data/cache
+  cache_dir: /content/seria-cache
 
 training:
   seed: 42
