@@ -124,7 +124,7 @@ def save_checkpoint(path, model, optimizer, scheduler, scaler, step, phase,
 
 
 def load_checkpoint(path, model, optimizer, scheduler, scaler, device, tokenizer_hash, phase, dataset_hashes):
-    checkpoint = torch.load(path, map_location=device, weights_only=False)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
     if checkpoint.get("format_version") != 3:
         raise ValueError("Format de checkpoint incompatible avec Seria v0.3.")
     if checkpoint.get("tokenizer_sha256") != tokenizer_hash:
