@@ -80,6 +80,18 @@ def save_checkpoint(path, model, optimizer, scheduler, scaler, step, phase,
     tokenizer_path = Path(tokenizer_path)
     tokenizer_json = tokenizer_path.read_text(encoding="utf-8")
     tokenizer_hash = hashlib.sha256(tokenizer_json.encode("utf-8")).hexdigest()
+    sidecar_path = path.parent / "tokenizer.json"
+    if sidecar_path.exists():
+        existing_hash = hashlib.sha256(sidecar_path.read_bytes()).hexdigest()
+        if existing_hash != tokenizer_hash:
+            raise ValueError(
+                f"Tokenizer déjà présent mais différent dans {sidecar_path}; "
+                "refus de l'écraser."
+            )
+    else:
+        sidecar_tmp = sidecar_path.with_suffix(".json.tmp")
+        sidecar_tmp.write_text(tokenizer_json, encoding="utf-8")
+        os.replace(sidecar_tmp, sidecar_path)
 
     payload = {
         "format_version": 3,
@@ -181,8 +193,13 @@ def main():
     if args.phase == "pretrain":
         train_path = data_root / data_cfg["pretrain_train"]
         validation_path = data_root / data_cfg["pretrain_validation"]
-        train_dataset = TextTokenDataset(train_path, tokenizer, model_cfg.max_seq_len)
-        validation_dataset = TextTokenDataset(validation_path, tokenizer, model_cfg.max_seq_len)
+        cache_dir = data_cfg.get("cache_dir")
+        train_dataset = TextTokenDataset(
+            train_path, tokenizer, model_cfg.max_seq_len, cache_dir=cache_dir
+        )
+        validation_dataset = TextTokenDataset(
+            validation_path, tokenizer, model_cfg.max_seq_len, cache_dir=cache_dir
+        )
         learning_rate = float(training["learning_rate"])
         configured_steps = int(training["max_steps"])
     else:
@@ -253,6 +270,16 @@ def main():
 
     output_dir = Path(training["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
+    tokenizer_sidecar = output_dir / "tokenizer.json"
+    if tokenizer_sidecar.exists():
+        if sha256_file(tokenizer_sidecar) != tokenizer_hash:
+            raise ValueError(
+                f"Le tokenizer de sauvegarde {tokenizer_sidecar} est différent du tokenizer courant."
+            )
+    else:
+        tokenizer_tmp = tokenizer_sidecar.with_suffix(".json.tmp")
+        tokenizer_tmp.write_bytes(tokenizer_path.read_bytes())
+        os.replace(tokenizer_tmp, tokenizer_sidecar)
     model.train()
     iterator = iter(train_loader)
     running_loss = 0.0
