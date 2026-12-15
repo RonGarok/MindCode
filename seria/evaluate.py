@@ -74,7 +74,10 @@ def main():
     root = Path(data_cfg["dir"])
     if args.task == "pretrain":
         dataset_path = root / data_cfg[f"pretrain_{args.split}"]
-        dataset = TextTokenDataset(dataset_path, tokenizer, model_cfg.max_seq_len)
+        dataset = TextTokenDataset(
+            dataset_path, tokenizer, model_cfg.max_seq_len,
+            cache_dir=data_cfg.get("cache_dir"),
+        )
     else:
         dataset_path = root / data_cfg[f"sft_{args.split}"]
         dataset = InstructionDataset(dataset_path, tokenizer, model_cfg.max_seq_len, special_ids)
