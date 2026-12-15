@@ -281,18 +281,6 @@ def main():
     if start_step >= total_steps:
         raise ValueError(f"Le checkpoint est déjà à l'étape {start_step}, >= total_steps={total_steps}.")
 
-    output_dir = Path(training["output_dir"])
-    output_dir.mkdir(parents=True, exist_ok=True)
-    tokenizer_sidecar = output_dir / "tokenizer.json"
-    if tokenizer_sidecar.exists():
-        if sha256_file(tokenizer_sidecar) != tokenizer_hash:
-            raise ValueError(
-                f"Le tokenizer de sauvegarde {tokenizer_sidecar} est différent du tokenizer courant."
-            )
-    else:
-        tokenizer_tmp = tokenizer_sidecar.with_suffix(".json.tmp")
-        tokenizer_tmp.write_bytes(tokenizer_path.read_bytes())
-        os.replace(tokenizer_tmp, tokenizer_sidecar)
     model.train()
     iterator = iter(train_loader)
     running_loss = 0.0
