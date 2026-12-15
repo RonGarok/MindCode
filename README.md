@@ -1,89 +1,189 @@
-# Seria v0.2 — entraînement from scratch
+# Seria v0.3 — modèle hybride français + programmation
 
-Seria est un petit Transformer decoder-only entraîné **sans poids préentraînés**. Cette base vise un prototype pédagogique de génération en français et de code, sur Google Colab avec une Tesla T4 (16 Go).
+Seria v0.3 est un modèle Transformer decoder-only entraîné from scratch. Cette branche vise un modèle expérimental d'environ **97,5 millions de paramètres**, orienté français général, programmation et documentation technique.
 
-## Configuration cible
+> **Important :** le corpus v0.2 (environ 4,16 millions de mots et 234 instructions) est trop petit pour entraîner correctement ce modèle. Il faut constituer un nouveau corpus nettement plus vaste et propre avant le véritable entraînement. Le code est un pipeline expérimental, pas une garantie de qualité conversationnelle.
 
-- Environ 29,3 M paramètres (calculés automatiquement).
-- 8 couches, dimension 512, 8 têtes, SwiGLU, RoPE, RMSNorm.
-- Vocabulaire BPE 8 192, contexte 4 096.
-- PyTorch, SDPA, AMP FP16 sur CUDA.
-- Préentraînement causal puis instruction tuning avec masquage de la loss sur le prompt.
+## Architecture
 
-> Important : le corpus actuel (environ 4,16 M mots estimés et 234 exemples d'instructions) est trop petit pour obtenir un assistant de code robuste. Le premier objectif est de valider le pipeline, pas de prétendre à des performances comparables aux grands modèles.
+| Paramètre | Valeur |
+|---|---:|
+| Paramètres entraînables | ~97 536 768 |
+| Couches Transformer | 12 |
+| Dimension cachée | 768 |
+| Têtes d'attention | 12 |
+| Dimension SwiGLU | 2048 |
+| Vocabulaire BPE | 16 384 |
+| Contexte | 2 048 tokens |
+| Positionnement | RoPE |
+| Normalisation | RMSNorm |
+| Attention | PyTorch SDPA causale |
+| Embeddings | liés |
+| Précision GPU | FP16 |
+| Gradient checkpointing | activé |
 
-## Arborescence des données attendue
+La configuration de départ est prudente pour une NVIDIA T4 de 16 Go : microbatch 1, accumulation 8, séquences 2048. Le débit et la mémoire doivent être mesurés avec un pilote court avant un entraînement long.
 
-Place les données fusionnées dans `data/fr/combined/` :
+## Données attendues
 
-- `pretraining-train.txt`
-- `pretraining-validation.txt`
-- `pretraining-test.txt`
-- `instructions-train.jsonl`
-- `instructions-validation.jsonl`
-- `instructions-test.jsonl`
+Créer le dossier data/fr/seria-v0.3/ avec :
 
-Les JSONL peuvent utiliser `prompt` + `completion`, `instruction` + `output/response`, `question` + `answer`, ou `messages` avec rôles user/assistant. Les exemples non interprétables provoquent une erreur explicite.
+- pretraining-train.txt
+- pretraining-validation.txt
+- pretraining-test.txt
+- instructions-train.jsonl
+- instructions-validation.jsonl
+- instructions-test.jsonl
 
-## Google Colab
+Les fichiers de préentraînement sont des textes UTF-8. Les fichiers d'instructions sont au format JSONL, un objet JSON par ligne. Formats acceptés :
 
-1. Ouvre un notebook Colab et sélectionne **T4 GPU** si disponible.
-2. Clone le dépôt et installe les dépendances :
+- {"prompt": "...", "completion": "..."}
+- {"instruction": "...", "output": "..."}
+- {"instruction": "...", "response": "..."}
+- {"question": "...", "answer": "..."}
+- {"messages": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
 
-```bash
-!git clone -b seria-v0.2-training https://github.com/RonGarok/MindCode.git
-%cd MindCode
+### Répartition indicative
+
+Point de départ à ajuster selon la qualité des données :
+
+- 40 % français général ;
+- 35 % programmation et documentation logicielle ;
+- 15 % sciences et techniques ;
+- 10 % explications et raisonnement.
+
+Ne pas mélanger les ensembles train, validation et test. Dédupliquer les documents avant séparation, contrôler les licences, retirer les données personnelles et éviter les textes générés automatiquement de qualité inconnue. Le jeu de test doit rester hors de l'entraînement.
+
+Pour un modèle de 100M, quelques millions de mots ne suffisent pas. Construire le corpus progressivement, viser d'abord un pilote de données de plusieurs dizaines de millions de tokens, puis augmenter vers plusieurs centaines de millions si les ressources le permettent. Le milliard de tokens est un objectif ultérieur, pas une condition pour lancer les tests techniques.
+
+## Installation sur Google Colab
+
+1. Créer un notebook Colab et sélectionner **GPU NVIDIA T4**.
+2. Cloner cette branche :
+
+~~~python
+!git clone -b seria-v0.3 https://github.com/RonGarok/MindCode.git /content/MindCode
+%cd /content/MindCode
 !pip install -r requirements.txt
-```
+~~~
 
-3. Monte Drive et copie/lie tes données. Exemple :
+3. Monter Google Drive :
 
-```python
+~~~python
 from google.colab import drive
-drive.mount('/content/drive')
+drive.mount("/content/drive")
+~~~
+
+4. Préparer les données dans Drive, puis les lier au dépôt. Exemple si le dossier Drive est MyDrive/Seria-v0.3/data :
+
+~~~python
 !mkdir -p data/fr
-!ln -s /content/drive/MyDrive/Seria/combined data/fr/combined
-```
+!ln -s /content/drive/MyDrive/Seria-v0.3/data data/fr/seria-v0.3
+!mkdir -p /content/drive/MyDrive/Seria-v0.3/checkpoints
+~~~
 
-4. Vérifie le GPU et le corpus :
+Si le lien existe déjà, ne pas exécuter une deuxième fois la commande ln -s.
 
-```bash
-!python scripts/audit_dataset.py --data-dir data/fr/combined
-```
+5. Vérifier le GPU et les fichiers :
 
-5. Entraîne le tokenizer **uniquement sur le train** :
+~~~python
+import torch
+print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CUDA absent")
+!find data/fr/seria-v0.3 -maxdepth 1 -type f -printf "%f %s bytes\n"
+~~~
 
-```bash
-!python -m seria.tokenizer train --input data/fr/combined/pretraining-train.txt --output artifacts/tokenizer.json --vocab-size 8192
-```
+6. Entraîner le tokenizer **une seule fois**, uniquement avec le fichier train :
 
-6. Lance les tests puis un petit essai :
+~~~python
+!python -m seria.tokenizer train \
+  --input data/fr/seria-v0.3/pretraining-train.txt \
+  --output artifacts/tokenizer.json \
+  --vocab-size 16384 \
+  --min-frequency 2
+~~~
 
-```bash
+Le tokenizer doit être conservé avec les checkpoints. Le pipeline vérifie son SHA256 et refuse une reprise ou une génération si le tokenizer ne correspond pas au checkpoint. Chaque checkpoint contient aussi le tokenizer en JSON, et le fichier tokenizer est copié dans le dossier de sauvegarde.
+
+7. Exécuter les tests et un pilote très court :
+
+~~~python
 !python -m unittest discover -s tests -v
-!python -m seria.train --config configs/seria.yaml --phase pretrain --max-steps 20
-```
+!python -m seria.train --config configs/seria-v0.3.yaml --phase pretrain --max-steps 10
+~~~
 
-7. Si le test mémoire passe, lance le préentraînement complet puis le SFT :
+Le pilote vérifie le fonctionnement du pipeline, pas la qualité du modèle. Contrôler la mémoire GPU, le débit, la loss et l'espace Drive. Si une erreur CUDA OOM survient, arrêter et réduire d'abord le contexte à 1024 dans la configuration, sans changer le vocabulaire après entraînement.
 
-```bash
-!python -m seria.train --config configs/seria.yaml --phase pretrain
-!python -m seria.train --config configs/seria.yaml --phase sft --init-from /content/drive/MyDrive/Seria/checkpoints/seria-pretrain-final.pt
-!python -m seria.evaluate --config configs/seria.yaml --split test
-!python -m seria.generate --config configs/seria.yaml --checkpoint /content/drive/MyDrive/Seria/checkpoints/seria-sft-final.pt --prompt "Écris une fonction Python qui trie une liste."
-```
+8. Lancer le préentraînement après validation du pilote :
 
-Les checkpoints sont écrits dans `/content/drive/MyDrive/Seria/checkpoints` grâce à la configuration. Ne les laisse pas uniquement dans le disque temporaire Colab.
+~~~python
+!python -m seria.train --config configs/seria-v0.3.yaml --phase pretrain
+~~~
 
-## Reprise et prudence
+9. Lancer le SFT depuis le checkpoint de préentraînement :
 
-Le checkpoint conserve modèle, optimiseur, scheduler, scaler, étape et états RNG. La reprise restaure l'état d'entraînement ; l'ordre exact des batches peut toutefois différer après redémarrage.
+~~~python
+!python -m seria.train \
+  --config configs/seria-v0.3.yaml \
+  --phase sft \
+  --init-from /content/drive/MyDrive/Seria-v0.3/checkpoints/seria-pretrain-final.pt
+~~~
 
-Commence par `--max-steps 20`, observe la mémoire GPU et le débit, puis ajuste. Avec 4 096 tokens, microbatch 1 et activation checkpointing sont les réglages prudents. La T4 prend en charge FP16 ; BF16 n'est pas activé ici.
+10. Évaluer et générer :
 
-## Limites connues
+~~~python
+!python -m seria.evaluate --config configs/seria-v0.3.yaml --task pretrain --split validation
+!python -m seria.evaluate --config configs/seria-v0.3.yaml --task sft --split test
+!python -m seria.generate \
+  --config configs/seria-v0.3.yaml \
+  --checkpoint /content/drive/MyDrive/Seria-v0.3/checkpoints/seria-sft-final.pt \
+  --prompt "Explique la différence entre une liste et un tuple en Python." \
+  --mode chat --max-new-tokens 160
+~~~
 
-- Le tokenizer doit être entraîné avant le modèle.
-- Les données ne sont pas incluses dans Git.
-- Le test set ne doit être consulté qu'à l'évaluation finale.
-- Le nombre de mots n'est pas le nombre de tokens : le script d'audit donne une estimation après tokenisation.
+## Reprise après une interruption Colab
+
+Les checkpoints sont écrits dans Google Drive. Ils conservent les poids, l'optimiseur, le scheduler, le scaler, les états aléatoires, la configuration, les empreintes des données et le tokenizer complet.
+
+Après reconnexion, recloner le dépôt, remonter Drive et recopier le tokenizer sauvegardé :
+
+~~~python
+!mkdir -p artifacts
+!cp /content/drive/MyDrive/Seria-v0.3/checkpoints/tokenizer.json artifacts/tokenizer.json
+~~~
+
+Puis reprendre la même phase avec le checkpoint correspondant :
+
+~~~python
+!python -m seria.train \
+  --config configs/seria-v0.3.yaml \
+  --phase pretrain \
+  --resume /content/drive/MyDrive/Seria-v0.3/checkpoints/seria-pretrain-step-5000.pt
+~~~
+
+Pour reprendre le SFT, utiliser --phase sft et un checkpoint SFT. Ne pas utiliser --init-from pour une reprise : --init-from initialise uniquement les poids, tandis que --resume restaure aussi l'état d'entraînement.
+
+## Notes de capacité et limites
+
+- Le modèle contient environ 97,5M paramètres, mais l'entraînement utilise aussi les gradients et les états de l'optimiseur. Le poids du modèle seul ne représente donc pas la mémoire GPU nécessaire.
+- La T4 peut être limitée par le contexte, les activations ou les performances. Le pilote de 10 steps est obligatoire avant un long run.
+- Les checkpoints complets contenant l'état AdamW peuvent être volumineux. Vérifier l'espace disponible dans Drive.
+- Le cache de tokens est construit ligne par ligne et stocké dans .seria-cache à côté des données. Il est lié au hash du texte et du tokenizer.
+- Le pipeline n'inclut pas les corpus : ils doivent être collectés et placés localement/Drive.
+- La loss de validation mesure la prédiction du prochain token ; elle ne suffit pas à démontrer une bonne capacité conversationnelle. Utiliser aussi les tests qualitatifs et de code.
+
+## Structure
+
+~~~text
+seria/
+  model.py
+  tokenizer.py
+  data.py
+  train.py
+  evaluate.py
+  generate.py
+configs/
+  seria-v0.3.yaml
+tests/
+  test_model.py
+  test_v03.py
+~~~
