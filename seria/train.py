@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import yaml
+import tokenizers
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -79,7 +80,7 @@ def save_checkpoint(path, model, optimizer, scheduler, scaler, step, phase,
     path.parent.mkdir(parents=True, exist_ok=True)
     tokenizer_path = Path(tokenizer_path)
     tokenizer_json = tokenizer_path.read_text(encoding="utf-8")
-    tokenizer_hash = hashlib.sha256(tokenizer_json.encode("utf-8")).hexdigest()
+    tokenizer_hash = sha256_file(tokenizer_path)
     sidecar_path = path.parent / "tokenizer.json"
     if sidecar_path.exists():
         existing_hash = hashlib.sha256(sidecar_path.read_bytes()).hexdigest()
@@ -108,6 +109,7 @@ def save_checkpoint(path, model, optimizer, scheduler, scaler, step, phase,
         "environment": {
             "torch": torch.__version__,
             "numpy": np.__version__,
+            "tokenizers": tokenizers.__version__,
         },
         "torch_rng": torch.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
@@ -121,7 +123,7 @@ def save_checkpoint(path, model, optimizer, scheduler, scaler, step, phase,
     print(f"Checkpoint sauvegardé: {path} ({path.stat().st_size / 1024**3:.2f} GiB)")
 
 
-def load_checkpoint(path, model, optimizer, scheduler, scaler, device, tokenizer_hash, phase):
+def load_checkpoint(path, model, optimizer, scheduler, scaler, device, tokenizer_hash, phase, dataset_hashes):
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     if checkpoint.get("format_version") != 3:
         raise ValueError("Format de checkpoint incompatible avec Seria v0.3.")
@@ -132,6 +134,11 @@ def load_checkpoint(path, model, optimizer, scheduler, scaler, device, tokenizer
     if checkpoint.get("phase") != phase:
         raise ValueError(
             f"Checkpoint de phase {checkpoint.get('phase')!r}, phase demandée {phase!r}."
+        )
+    if checkpoint.get("dataset_sha256") != dataset_hashes:
+        raise ValueError(
+            "Les fichiers du dataset ont changé depuis ce checkpoint. "
+            "Reprise refusée pour éviter de mélanger deux corpus."
         )
 
     model.load_state_dict(checkpoint["model"], strict=True)
@@ -264,6 +271,8 @@ def main():
 
     if args.init_from:
         initial = torch.load(args.init_from, map_location="cpu", weights_only=False)
+        if initial.get("phase") != "pretrain":
+            raise ValueError("Le checkpoint --init-from doit provenir de la phase pretrain.")
         if initial.get("tokenizer_sha256") != tokenizer_hash:
             raise ValueError(
                 "Le checkpoint initial n'utilise pas le tokenizer courant. "
@@ -275,7 +284,8 @@ def main():
 
     if args.resume:
         start_step = load_checkpoint(
-            args.resume, model, optimizer, scheduler, scaler, device, tokenizer_hash, args.phase
+            args.resume, model, optimizer, scheduler, scaler, device,
+            tokenizer_hash, args.phase, dataset_hashes
         )
         print(f"Reprise depuis l'étape {start_step}")
 
