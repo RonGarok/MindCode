@@ -263,13 +263,14 @@ def main():
     start_step = 0
 
     if args.init_from:
-        initial = torch.load(args.init_from, map_location=device, weights_only=False)
+        initial = torch.load(args.init_from, map_location="cpu", weights_only=False)
         if initial.get("tokenizer_sha256") != tokenizer_hash:
             raise ValueError(
                 "Le checkpoint initial n'utilise pas le tokenizer courant. "
                 "Impossible de transférer ces poids en sécurité."
             )
         model.load_state_dict(initial["model"], strict=True)
+        del initial
         print(f"Poids initialisés depuis: {args.init_from}")
 
     if args.resume:
