@@ -58,8 +58,9 @@ def main():
     model = SeriaModel(model_cfg).to(device)
     default_name = f"seria-{args.task}-final.pt"
     checkpoint_path = args.checkpoint or str(Path(cfg["training"]["output_dir"]) / default_name)
-    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     model.load_state_dict(checkpoint["model"], strict=True)
+    del checkpoint
 
     tokenizer_path = Path(cfg["tokenizer"]["path"])
     tokenizer, special_ids = load_tokenizer(tokenizer_path)
