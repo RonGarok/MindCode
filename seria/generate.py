@@ -82,13 +82,14 @@ def main():
         Path(cfg["training"]["output_dir"]) / "seria-sft-final.pt"
     )
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    checkpoint_tokenizer_hash = checkpoint.get("tokenizer_sha256")
     model.load_state_dict(checkpoint["model"], strict=True)
     del checkpoint
 
     tokenizer_path = Path(cfg["tokenizer"]["path"])
     tokenizer, _ = load_tokenizer(tokenizer_path)
     current_hash = sha256_file(tokenizer_path)
-    if checkpoint.get("tokenizer_sha256") != current_hash:
+    if checkpoint_tokenizer_hash != current_hash:
         raise ValueError(
             "Le tokenizer ne correspond pas au checkpoint. Génération annulée."
         )
