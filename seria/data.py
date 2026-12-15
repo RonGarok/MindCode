@@ -1,5 +1,9 @@
+import hashlib
 import json
+import os
 from pathlib import Path
+
+import numpy as np
 import torch
 from torch.utils.data import Dataset
 
@@ -39,30 +43,76 @@ def normalize_instruction(obj, line_no=None):
     raise ValueError(f"Format d'instruction non reconnu{where}: clés={list(obj)}")
 
 
+def _sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 class TextTokenDataset(Dataset):
-    def __init__(self, path, tokenizer, seq_len):
+    """Tokenise ligne par ligne et conserve les IDs dans un cache binaire mémoire-mappé."""
+
+    def __init__(self, path, tokenizer, seq_len, cache_dir=None):
         self.path = Path(path)
         self.seq_len = int(seq_len)
         if not self.path.is_file():
             raise FileNotFoundError(f"Corpus introuvable: {self.path}")
-        text = self.path.read_text(encoding="utf-8")
-        token_ids = tokenizer.encode(text).ids
-        if len(token_ids) < self.seq_len + 1:
+        if self.seq_len < 2:
+            raise ValueError("seq_len doit être >= 2")
+
+        tokenizer_json = tokenizer.to_str()
+        tokenizer_hash = hashlib.sha256(tokenizer_json.encode("utf-8")).hexdigest()
+        text_hash = _sha256(self.path)
+        cache_root = Path(cache_dir) if cache_dir else self.path.parent / ".seria-cache"
+        cache_root.mkdir(parents=True, exist_ok=True)
+        cache_path = cache_root / (
+            f"{self.path.stem}-{text_hash[:12]}-{tokenizer_hash[:12]}.u16"
+        )
+
+        if not cache_path.exists():
+            temporary = cache_path.with_suffix(cache_path.suffix + ".tmp")
+            token_count = 0
+            with self.path.open("r", encoding="utf-8") as source, temporary.open("wb") as target:
+                for line in source:
+                    ids = tokenizer.encode(line).ids
+                    if ids:
+                        values = np.asarray(ids, dtype=np.uint16)
+                        values.tofile(target)
+                        token_count += len(ids)
+            if token_count < self.seq_len + 1:
+                temporary.unlink(missing_ok=True)
+                raise ValueError(
+                    f"{self.path}: {token_count} tokens; il en faut au moins {self.seq_len + 1}"
+                )
+            os.replace(temporary, cache_path)
+
+        byte_size = cache_path.stat().st_size
+        if byte_size % np.dtype(np.uint16).itemsize:
+            raise ValueError(f"Cache tokenisé corrompu: {cache_path}")
+        self.token_count = byte_size // np.dtype(np.uint16).itemsize
+        if self.token_count < self.seq_len + 1:
             raise ValueError(
-                f"{self.path}: {len(token_ids)} tokens; il en faut au moins {self.seq_len + 1}"
+                f"{self.path}: {self.token_count} tokens; il en faut au moins {self.seq_len + 1}"
             )
-        self.tokens = torch.tensor(token_ids, dtype=torch.long)
-        last_start = len(self.tokens) - self.seq_len - 1
+        self.tokens = np.memmap(cache_path, dtype=np.uint16, mode="r")
+        last_start = self.token_count - self.seq_len - 1
         self.starts = list(range(0, last_start + 1, self.seq_len))
         if self.starts[-1] != last_start and last_start - self.starts[-1] > 0:
             self.starts.append(last_start)
+        print(
+            f"Dataset {self.path.name}: {self.token_count:,} tokens "
+            f"| {len(self.starts):,} séquences | cache {cache_path}"
+        )
 
     def __len__(self):
         return len(self.starts)
 
     def __getitem__(self, index):
         start = self.starts[index]
-        chunk = self.tokens[start:start + self.seq_len + 1]
+        values = np.asarray(self.tokens[start:start + self.seq_len + 1], dtype=np.int64)
+        chunk = torch.from_numpy(values.copy())
         return chunk[:-1], chunk[1:]
 
 
@@ -70,7 +120,6 @@ class InstructionDataset(Dataset):
     def __init__(self, path, tokenizer, seq_len, special_ids):
         self.items = []
         self.seq_len = int(seq_len)
-        self.special_ids = special_ids
         path = Path(path)
         if not path.is_file():
             raise FileNotFoundError(f"Fichier d'instructions introuvable: {path}")
@@ -89,7 +138,6 @@ class InstructionDataset(Dataset):
             ).ids
             answer_ids = tokenizer.encode(completion).ids + [special_ids["[EOS]"]]
 
-            # x et y ont au plus seq_len positions, donc input_ids peut en avoir seq_len + 1.
             max_input_len = self.seq_len + 1
             if len(answer_ids) > max_input_len - 1:
                 answer_ids = answer_ids[:max_input_len - 1]
@@ -100,13 +148,10 @@ class InstructionDataset(Dataset):
                 prompt_ids = prompt_ids[-prompt_budget:]
             input_ids = prompt_ids + answer_ids
 
-            if len(prompt_ids) == 0 or len(answer_ids) == 0 or len(input_ids) < 2:
+            if not prompt_ids or not answer_ids or len(input_ids) < 2:
                 continue
 
-            labels = (
-                [-100] * (len(prompt_ids) - 1)
-                + input_ids[len(prompt_ids):]
-            )
+            labels = [-100] * (len(prompt_ids) - 1) + input_ids[len(prompt_ids):]
             labels = labels[:len(input_ids) - 1]
             x = input_ids[:-1]
             y = labels
@@ -116,7 +161,9 @@ class InstructionDataset(Dataset):
                 raise RuntimeError("Erreur interne: séquence d'instruction trop longue")
             x += [special_ids["[PAD]"]] * pad_count
             y += [-100] * pad_count
-            self.items.append((torch.tensor(x, dtype=torch.long), torch.tensor(y, dtype=torch.long)))
+            self.items.append(
+                (torch.tensor(x, dtype=torch.long), torch.tensor(y, dtype=torch.long))
+            )
 
         if not self.items:
             raise ValueError(f"Aucun exemple d'instruction valide dans {path}")
