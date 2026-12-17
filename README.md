@@ -41,6 +41,7 @@ Le fichier `models.txt` contient au minimum `seria|Seria` afin que le site garde
 - GET/PATCH/DELETE `/api/v1/conversations/{id}`
 - POST `/api/v1/chat`
 - GET `/api/v1/usage/stats` (consommation cumulée de tokens du compte)
+- GET/PATCH `/api/v1/preferences` (thème et préférences d’interface du compte)
 
 Les formulaires et le JavaScript appellent directement `api.php?route=...` pour ne pas dépendre de `mod_rewrite`. Les URLs propres `/api/v1/...` restent disponibles via `.htaccess`. Les réponses de l'API sont au format JSON, y compris les erreurs PHP interceptables. Le chat relaie les prompts vers Seria avec les variables d'environnement décrites ci-dessous. Le registre est lu depuis `https://raw.githubusercontent.com/RonGarok/MindCode/model/models.txt`, avec cache de 60 secondes et repli local.
 
@@ -69,7 +70,7 @@ La suppression d'une conversation supprime également ses messages grâce aux cl
 
 ## Interface et apparence
 
-La page publique d'accueil présente MindCode comme un petit projet étudiant indépendant et expérimental. L'espace de discussion est accessible sur `/app` après connexion. Trois thèmes sont disponibles : clair, gris foncé (`dark-gray`) et nuit brillante (`midnight`). Le choix est mémorisé localement dans le navigateur et n'altère pas les données du compte.
+La page publique d'accueil présente MindCode comme un petit projet étudiant indépendant et expérimental. L'espace de discussion est accessible sur `/app` après connexion. Trois thèmes sont disponibles : clair, gris foncé (`dark-gray`) et nuit brillante (`midnight`). Pour les comptes connectés, le thème et les préférences d’interface sont synchronisés avec la base SQLite du compte ; le navigateur conserve une copie locale de secours.
 
 Après chaque connexion par mot de passe, MindCode envoie un code à six chiffres par e-mail. Le code expire après 15 minutes, le nombre de tentatives est limité et un délai protège le renvoi. La session authentifiée n'est créée qu'après validation du code.
 
@@ -92,7 +93,7 @@ Sur InfinityFree, crée un compte de test avec une adresse e-mail que tu contrô
 
 Un succès de l'API signifie que Brevo a accepté la demande d'envoi, pas que le fournisseur du destinataire a nécessairement livré le message. Si l'envoi échoue, consulte les journaux PHP côté hébergement et les logs transactionnels Brevo.\n\n## Préférences supplémentaires
 
-Les préférences d'interface (envoi avec Entrée, affichage des tokens, confirmation avant suppression, réduction des animations et densité des messages) sont stockées localement dans le navigateur. Elles ne modifient pas les paramètres du compte.
+Les préférences d'interface (envoi avec Entrée, affichage des tokens, confirmation avant suppression, réduction des animations et densité des messages) sont enregistrées dans la table SQLite `user_preferences` pour les comptes connectés. Elles suivent ainsi le compte sur les autres appareils. Pour les visiteurs non connectés, elles restent locales au navigateur.
 
 
 ## Validation avant mise en service
