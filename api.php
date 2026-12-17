@@ -320,7 +320,7 @@ if($route==='chat'){
  if($apiKey===''||!is_array($urlParts)||!isset($urlParts['host'])||!isset($urlParts['scheme'])||($urlParts['scheme']!=='https'&&!($urlParts['scheme']==='http'&&$isLocalHost))||isset($urlParts['user'])||isset($urlParts['pass'])||isset($urlParts['fragment']))out(['ok'=>false,'error'=>'MODEL_NOT_CONFIGURED','message'=>'Configure une URL HTTPS Seria et une clé API sur le serveur MindCode. HTTP est accepté uniquement pour localhost.'],503);
  $payload=['model'=>$model!==''?$model:((($currentUser['preferred_model']??'seria')?:'seria')),'messages'=>$messagesPayload,'max_tokens'=>1024,'temperature'=>0.7,'memory'=>(bool)($currentUser['memory_enabled']??false),'user_id'=>(int)$currentUser['id']];
  $body=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);$headers="Content-Type: application/json\r\nAccept: application/json\r\nAuthorization: Bearer ".$apiKey."\r\n";$caInfo=trim((string)MINDCODE_MODEL_CAINFO);$raw=false;$status=0;
- if(function_exists('curl_init')){$ch=curl_init($apiUrl);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Bearer '.$apiKey],CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>120,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2]);if($caInfo!=='')curl_setopt($ch,CURLOPT_CAINFO,$caInfo);$responseBody=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);if(is_string($responseBody))$raw=$responseBody;}
+ if(function_exists('curl_init')){$ch=curl_init($apiUrl);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Bearer '.$apiKey],CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>120,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2]);if($caInfo!=='')curl_setopt($ch,CURLOPT_CAINFO,$caInfo);$responseBody=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);$responseContentType=(string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE);curl_close($ch);if(is_string($responseBody))$raw=$responseBody;}
  else{$sslOptions=['verify_peer'=>true,'verify_peer_name'=>true];if($caInfo!=='')$sslOptions['cafile']=$caInfo;$ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true,'follow_location'=>0],'ssl'=>$sslOptions]);$responseBody=@file_get_contents($apiUrl,false,$ctx);foreach(($http_response_header??[]) as $h){if(preg_match('/^HTTP\\/\\S+\\s+(\\d{3})/',$h,$m))$status=(int)$m[1];}if(is_string($responseBody))$raw=$responseBody;}
  if(!is_string($raw))out(['ok'=>false,'error'=>'MODEL_UNAVAILABLE','message'=>'Impossible de joindre le serveur Seria. Vérifie son adresse, son port et le pare-feu.'],502);
 
@@ -353,7 +353,8 @@ if($route==='chat'){
    $text='';
    if(is_string($answer))$text=$answer;
    elseif(is_array($answer)){
-     $text=(string)($answer['message']??$answer['choices'][0]['message']['content']??$answer['choices'][0]['text']??$answer['output_text']??'');
+     $candidate=$answer['message']??$answer['choices'][0]['message']['content']??$answer['choices'][0]['text']??$answer['output_text']??'';
+     if(is_string($candidate))$text=$candidate;
      // Responses-style API: output[].content[].text
      if($text===''&&isset($answer['output'])&&is_array($answer['output'])){
        foreach($answer['output'] as $outputItem){
