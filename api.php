@@ -81,6 +81,42 @@ if($route==='usage/stats'&&$method==='GET'){
 }
 if($route==='auth/me'&&$method==='GET'){$u=api_user();if(!$u)out(['ok'=>false,'error'=>'UNAUTHENTICATED'],401);out(['ok'=>true,'user'=>$u]);}
 
+if($route==='preferences'){
+ $u=api_user();if(!$u)out(['ok'=>false,'error'=>'UNAUTHENTICATED','message'=>'Connecte-toi pour synchroniser tes préférences.'],401);
+ $defaults=['theme'=>'light','enterSend'=>true,'showTokenUsage'=>true,'confirmDelete'=>true,'reducedMotion'=>false,'density'=>'comfortable'];
+ $q=api_db()->prepare('SELECT theme,enter_send,show_token_usage,confirm_delete,reduced_motion,density FROM user_preferences WHERE user_id=?');
+ $q->execute([(int)$u['id']]);$row=$q->fetch();
+ $current=$row?[
+  'theme'=>(string)$row['theme'],
+  'enterSend'=>(bool)$row['enter_send'],
+  'showTokenUsage'=>(bool)$row['show_token_usage'],
+  'confirmDelete'=>(bool)$row['confirm_delete'],
+  'reducedMotion'=>(bool)$row['reduced_motion'],
+  'density'=>(string)$row['density']
+ ]:$defaults;
+ if($method==='GET')out(['ok'=>true,'preferences'=>$current]);
+ if($method!=='PATCH')out(['ok'=>false,'error'=>'METHOD_NOT_ALLOWED'],405);
+ $d=data_in();need_csrf($d);
+ if(array_key_exists('theme',$d)){
+  $theme=(string)$d['theme'];if(!in_array($theme,['light','dark-gray','midnight'],true))out(['ok'=>false,'error'=>'INVALID_THEME','message'=>'Thème non reconnu.'],422);
+  $current['theme']=$theme;
+ }
+ foreach(['enterSend','showTokenUsage','confirmDelete','reducedMotion'] as $key){
+  if(array_key_exists($key,$d)){
+   $value=filter_var($d[$key],FILTER_VALIDATE_BOOLEAN,FILTER_NULL_ON_FAILURE);
+   if($value===null)out(['ok'=>false,'error'=>'INVALID_PREFERENCE','message'=>'Une préférence booléenne est invalide.'],422);
+   $current[$key]=$value;
+  }
+ }
+ if(array_key_exists('density',$d)){
+  $density=(string)$d['density'];if(!in_array($density,['comfortable','compact'],true))out(['ok'=>false,'error'=>'INVALID_DENSITY','message'=>'Densité non reconnue.'],422);
+  $current['density']=$density;
+ }
+ $q=api_db()->prepare('INSERT INTO user_preferences(user_id,theme,enter_send,show_token_usage,confirm_delete,reduced_motion,density) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET theme=excluded.theme,enter_send=excluded.enter_send,show_token_usage=excluded.show_token_usage,confirm_delete=excluded.confirm_delete,reduced_motion=excluded.reduced_motion,density=excluded.density,updated_at=CURRENT_TIMESTAMP');
+ $q->execute([(int)$u['id'],$current['theme'],(int)$current['enterSend'],(int)$current['showTokenUsage'],(int)$current['confirmDelete'],(int)$current['reducedMotion'],$current['density']]);
+ out(['ok'=>true,'message'=>'Préférences synchronisées sur ton compte MindCode.','preferences'=>$current]);
+}
+
 if($route==='auth/register'){
  need_method('POST');$d=data_in();need_csrf($d);
  $name=trim((string)($d['username']??''));$email=strtolower(trim((string)($d['email']??'')));$pass=(string)($d['password']??'');
