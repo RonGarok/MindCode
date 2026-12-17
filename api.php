@@ -323,9 +323,56 @@ if($route==='chat'){
  if(function_exists('curl_init')){$ch=curl_init($apiUrl);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Bearer '.$apiKey],CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>120,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2]);if($caInfo!=='')curl_setopt($ch,CURLOPT_CAINFO,$caInfo);$responseBody=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);if(is_string($responseBody))$raw=$responseBody;}
  else{$sslOptions=['verify_peer'=>true,'verify_peer_name'=>true];if($caInfo!=='')$sslOptions['cafile']=$caInfo;$ctx=stream_context_create(['http'=>['method'=>'POST','header'=>$headers,'content'=>$body,'timeout'=>120,'ignore_errors'=>true,'follow_location'=>0],'ssl'=>$sslOptions]);$responseBody=@file_get_contents($apiUrl,false,$ctx);foreach(($http_response_header??[]) as $h){if(preg_match('/^HTTP\\/\\S+\\s+(\\d{3})/',$h,$m))$status=(int)$m[1];}if(is_string($responseBody))$raw=$responseBody;}
  if(!is_string($raw))out(['ok'=>false,'error'=>'MODEL_UNAVAILABLE','message'=>'Impossible de joindre le serveur Seria. Vérifie son adresse, son port et le pare-feu.'],502);
- $answer=json_decode($raw,true);if(!is_array($answer))out(['ok'=>false,'error'=>'MODEL_BAD_RESPONSE','message'=>'Le serveur Seria a renvoyé une réponse JSON invalide.'],502);
- if($status<200||$status>=300){$code=(string)($answer['error']??'MODEL_ERROR');$message=(string)($answer['message']??'Le moteur Seria a refusé la requête.');out(['ok'=>false,'error'=>$code,'message'=>$message],$status>=400&&$status<=599?$status:502);}
- $text=(string)($answer['message']??$answer['choices'][0]['message']['content']??'');if($text==='')out(['ok'=>false,'error'=>'MODEL_EMPTY_RESPONSE','message'=>'Seria a renvoyé une réponse vide.'],502);
+
+ // Decode the upstream response only after checking the HTTP status.
+ $raw=trim(preg_replace('/^\\xEF\\xBB\\xBF/','',$raw)??$raw);
+ $answer=json_decode($raw,true);
+ $jsonValid=(json_last_error()===JSON_ERROR_NONE);
+ if($status<200||$status>=300){
+   $code=is_array($answer)?(string)($answer['error']??'MODEL_HTTP_ERROR'):'MODEL_HTTP_ERROR';
+   $message=is_array($answer)?(string)($answer['message']??$answer['detail']??'Le serveur Seria a refusé la requête (HTTP '.$status.').'):'Le serveur Seria a renvoyé une erreur HTTP ('.$status.'). Vérifie que le tunnel et l’API sont toujours actifs.';
+   out(['ok'=>false,'error'=>$code,'message'=>$message,'upstream_status'=>$status],$status>=400&&$status<=599?$status:502);
+ }
+
+ // Some lightweight model servers return plain text instead of an OpenAI JSON object.
+ // Accept that format, but never mistake an HTML error page for an assistant answer.
+ $contentType='';
+ if(function_exists('curl_init')) {
+   // $contentType is filled by cURL when available; the stream fallback leaves it empty.
+ }
+ if(isset($responseContentType)&&is_string($responseContentType))$contentType=strtolower($responseContentType);
+ $looksLikeHtml=(bool)preg_match('/^\\s*<(?:!doctype\\s+html|html|head|body)\\b/i',$raw);
+ if(!$jsonValid){
+   if($looksLikeHtml) {
+     error_log('MindCode Seria API: non-JSON HTML response; HTTP '.$status.'; content-type '.$contentType);
+     out(['ok'=>false,'error'=>'MODEL_NON_JSON_RESPONSE','message'=>'Le serveur Seria a renvoyé une page HTML au lieu d’une réponse API. Vérifie l’URL du tunnel Cloudflare et que /v1/chat/completions pointe bien vers l’API Seria.'],502);
+   }
+   if($raw==='')out(['ok'=>false,'error'=>'MODEL_EMPTY_RESPONSE','message'=>'Seria a renvoyé une réponse vide.'],502);
+   $text=$raw;
+ } else {
+   $text='';
+   if(is_string($answer))$text=$answer;
+   elseif(is_array($answer)){
+     $text=(string)($answer['message']??$answer['choices'][0]['message']['content']??$answer['choices'][0]['text']??$answer['output_text']??'');
+     // Responses-style API: output[].content[].text
+     if($text===''&&isset($answer['output'])&&is_array($answer['output'])){
+       foreach($answer['output'] as $outputItem){
+         if(!is_array($outputItem))continue;
+         foreach(($outputItem['content']??[]) as $part){
+           if(is_array($part)&&isset($part['text'])&&is_string($part['text']))$text.=$part['text'];
+         }
+       }
+     }
+     // Some APIs return content as an array of text parts.
+     if($text===''&&isset($answer['choices'][0]['message']['content'])&&is_array($answer['choices'][0]['message']['content'])){
+       foreach($answer['choices'][0]['message']['content'] as $part){
+         if(is_array($part)&&isset($part['text'])&&is_string($part['text']))$text.=$part['text'];
+       }
+     }
+   }
+ }
+ $text=trim($text);
+ if($text==='')out(['ok'=>false,'error'=>'MODEL_EMPTY_RESPONSE','message'=>'Seria a renvoyé une réponse vide ou un format JSON sans contenu exploitable.'],502);
  $q=$pdo->prepare('INSERT INTO messages(conversation_id,user_id,role,content) VALUES(?,?,?,?)');$q->execute([$conversationId,$currentUser['id'],'assistant',$text]);$q=$pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?');$q->execute([$conversationId]);
  $usage=is_array($answer['usage']??null)?$answer['usage']:[];
  $promptTokens=max(0,(int)($usage['prompt_tokens']??$usage['input_tokens']??0));
