@@ -51,7 +51,24 @@ def make_optimizer(model, learning_rate, weight_decay):
         {"params": decay, "weight_decay": weight_decay},
         {"params": no_decay, "weight_decay": 0.0},
     ]
-    return torch.optim.AdamW(groups, lr=learning_rate, betas=(0.9, 0.95), eps=1e-8)
+    fused = torch.cuda.is_available()
+    try:
+        optimizer = torch.optim.AdamW(
+            groups,
+            lr=learning_rate,
+            betas=(0.9, 0.95),
+            eps=1e-8,
+            fused=fused,
+        )
+        print(f"Optimiseur AdamW: fused={fused}")
+        return optimizer
+    except (TypeError, RuntimeError) as error:
+        if not fused:
+            raise
+        print(f"AdamW fused indisponible ({error}); retour à AdamW standard.")
+        return torch.optim.AdamW(
+            groups, lr=learning_rate, betas=(0.9, 0.95), eps=1e-8
+        )
 
 
 @torch.no_grad()
