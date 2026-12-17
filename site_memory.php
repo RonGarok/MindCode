@@ -19,6 +19,17 @@ function mindcode_site_schema(PDO $pdo): void {
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS user_preferences (
+        user_id INTEGER PRIMARY KEY,
+        theme TEXT NOT NULL DEFAULT "light",
+        enter_send INTEGER NOT NULL DEFAULT 1,
+        show_token_usage INTEGER NOT NULL DEFAULT 1,
+        confirm_delete INTEGER NOT NULL DEFAULT 1,
+        reduced_motion INTEGER NOT NULL DEFAULT 0,
+        density TEXT NOT NULL DEFAULT "comfortable",
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )');
     $pdo->exec('CREATE TABLE IF NOT EXISTS conversations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
