@@ -26,8 +26,8 @@ data:
 training:
   seed: 42
   output_dir: /content/drive/MyDrive/Seria-v0.3/checkpoints
-  batch_size: 1
-  grad_accum_steps: 8
+  batch_size: 2
+  grad_accum_steps: 4
   max_steps: 10000
   eval_interval: 250
   save_interval: 5000
@@ -38,7 +38,7 @@ training:
   weight_decay: 0.1
   grad_clip: 1.0
   num_workers: 0
-  gradient_checkpointing: true
+  gradient_checkpointing: false
   fp16: true
   log_interval: 10
   sft_learning_rate: 0.00005
