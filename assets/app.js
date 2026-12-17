@@ -1,9 +1,12 @@
 (()=> {
   const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const authenticated = document.body.dataset.authenticated === 'true';
   const themeSelects = [...document.querySelectorAll('#theme-select')];
+  let currentTheme = 'light';
   const applyTheme = value => {
     const allowed = ['light', 'dark-gray', 'midnight'];
     const theme = allowed.includes(value) ? value : 'light';
+    currentTheme = theme;
     if (theme === 'light') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.dataset.theme = theme;
     themeSelects.forEach(select => { select.value = theme; });
@@ -12,7 +15,10 @@
   let savedTheme = 'light';
   try { savedTheme = localStorage.getItem('mindcode-theme') || 'light'; } catch {}
   applyTheme(savedTheme);
-  themeSelects.forEach(select => select.addEventListener('change', () => applyTheme(select.value)));
+  themeSelects.forEach(select => select.addEventListener('change', () => {
+    applyTheme(select.value);
+    if (authenticated) persistPreferencePatch({theme: currentTheme});
+  }));
 
   const landingPhrases = [
     'Un petit projet étudiant qui explore ce que peut devenir un assistant IA, une étape après l’autre.',
@@ -44,14 +50,23 @@
     if (field) field.type === 'checkbox' ? field.checked = !!uiPreferences[key] : field.value = uiPreferences[key];
   });
   applyUiPreferences();
-  document.getElementById('save-interface-preferences')?.addEventListener('click', () => {
+  document.getElementById('save-interface-preferences')?.addEventListener('click', async () => {
     Object.entries(preferenceIds).forEach(([key,id]) => {
       const field = document.getElementById(id);
       if (field) uiPreferences[key] = field.type === 'checkbox' ? field.checked : field.value;
     });
     try { localStorage.setItem('mindcode-ui-preferences', JSON.stringify(uiPreferences)); } catch {}
     applyUiPreferences();
-    note(document.getElementById('interface-preferences-status'), 'Préférences enregistrées dans ce navigateur.');
+    if (authenticated) {
+      try {
+        await apiRequest('preferences', {method:'PATCH', body:JSON.stringify(uiPreferences)});
+        note(document.getElementById('interface-preferences-status'), 'Préférences enregistrées sur ton compte MindCode.');
+      } catch (error) {
+        note(document.getElementById('interface-preferences-status'), 'Synchronisation impossible : ' + error.message, true);
+      }
+    } else {
+      note(document.getElementById('interface-preferences-status'), 'Préférences enregistrées dans ce navigateur.');
+    }
   });
 
   // Direct PHP endpoint keeps the app functional even when mod_rewrite is unavailable.
@@ -163,6 +178,34 @@
     if (!response.ok || !data.ok) throw new Error(data.message || data.error || 'Une erreur est survenue.');
     return data;
   }
+
+  async function persistPreferencePatch(patch) {
+    try {
+      const data = await apiRequest('preferences', {method:'PATCH', body:JSON.stringify(patch)});
+      if (data.preferences) uiPreferences = {...uiPreferences, ...data.preferences};
+    } catch (error) {
+      console.warn('MindCode: préférences non synchronisées.', error);
+    }
+  }
+
+  async function loadServerPreferences() {
+    if (!authenticated) return;
+    try {
+      const data = await apiRequest('preferences');
+      const preferences = data.preferences || {};
+      uiPreferences = {...uiPreferences, ...preferences};
+      if (preferences.theme) applyTheme(preferences.theme);
+      Object.entries(preferenceIds).forEach(([key,id]) => {
+        const field = document.getElementById(id);
+        if (field) field.type === 'checkbox' ? field.checked = !!uiPreferences[key] : field.value = uiPreferences[key];
+      });
+      try { localStorage.setItem('mindcode-ui-preferences', JSON.stringify(uiPreferences)); } catch {}
+      applyUiPreferences();
+    } catch (error) {
+      console.warn('MindCode: chargement des préférences du compte impossible.', error);
+    }
+  }
+  loadServerPreferences();
 
   async function refreshTokenUsage() {
     if (!tokenUsageButton) return;
